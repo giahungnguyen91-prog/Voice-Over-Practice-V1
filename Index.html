@@ -1,0 +1,3301 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="description" content="Voice-Over Reading Practice Platform - teleprompter, karaoke highlighting, speed reading, voice recording and MP3 export. 100% local, offline-capable.">
+<title>VoxRead - Voice-Over Reading Practice Platform</title>
+
+<!--
+  ============================================================================
+  VoxRead - Voice-Over Reading Practice Platform
+  Single-file HTML5 / CSS3 / Vanilla JavaScript application.
+  Designed by teacher Hung.
+
+  EXTERNAL LIBRARIES (loaded from CDN, optional - app degrades gracefully):
+    1. mammoth.js v1.6.0  - https://cdnjs.cloudflare.com/ajax/libs/mammoth/
+       Purpose: extract readable text from Microsoft Word .docx files.
+       If unavailable: .docx import is disabled with a clear message;
+       .txt import and direct paste continue to work fully offline.
+
+    2. lamejs v1.2.0      - https://cdnjs.cloudflare.com/ajax/libs/lamejs/
+       Purpose: LAME-based MP3 encoding of recorded/mixed audio in-browser.
+       If unavailable: export falls back to WAV (or the raw browser format),
+       and the file is HONESTLY labelled - never a WebM renamed to .mp3.
+
+  Everything else (teleprompter engine, recorder, mixer, WAV encoder,
+  UI, theming) is dependency-free and works with no network connection.
+
+  PRIVACY: no server, no database, no accounts, no analytics, no uploads.
+  Every file the user opens is read with the local FileReader/Blob APIs and
+  never leaves the device.
+  ============================================================================
+-->
+
+<style>
+/* ==========================================================================
+   1. DESIGN TOKENS  (light + dark themes)
+   ========================================================================== */
+:root{
+  --font-ui:'Segoe UI',system-ui,-apple-system,'Inter',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --font-read:'Georgia','Iowan Old Style','Times New Roman',serif;
+  --font-mono:'SF Mono',Menlo,Consolas,'Roboto Mono',monospace;
+
+  --brand:#4f46e5;      --brand-600:#4338ca;  --brand-100:#e0e7ff;
+  --accent:#0ea5e9;     --ok:#10b981;         --warn:#f59e0b;
+  --danger:#ef4444;     --danger-600:#dc2626;
+
+  --bg:#eef1f8;         --bg-grad:radial-gradient(1200px 700px at 10% -10%,#e5eaff 0%,transparent 60%),
+                                  radial-gradient(1000px 600px at 100% 0%,#dff5ff 0%,transparent 55%);
+  --surface:#ffffff;    --surface-2:#f7f8fc;  --surface-3:#eef0f7;
+  --text:#12172b;       --text-2:#4a5169;     --text-3:#7c839c;
+  --border:#dfe3ef;     --border-2:#c9cfe2;
+  --shadow-sm:0 1px 2px rgba(18,23,43,.06),0 1px 3px rgba(18,23,43,.05);
+  --shadow:0 4px 12px rgba(18,23,43,.07),0 1px 3px rgba(18,23,43,.05);
+  --shadow-lg:0 18px 40px rgba(18,23,43,.13),0 4px 12px rgba(18,23,43,.07);
+
+  --read-done:#9aa2bd;  --read-now-bg:#4f46e5; --read-now-fg:#ffffff;
+  --read-next:#161c33;  --read-sent-bg:rgba(79,70,229,.10);
+
+  --r-sm:8px; --r:14px; --r-lg:20px; --r-xl:26px;
+  --tap:44px;
+}
+[data-theme="dark"]{
+  --brand:#818cf8;      --brand-600:#6366f1;  --brand-100:#312e81;
+  --accent:#38bdf8;     --ok:#34d399;         --warn:#fbbf24;
+  --danger:#f87171;     --danger-600:#ef4444;
+
+  --bg:#0b0e18;         --bg-grad:radial-gradient(1200px 700px at 10% -10%,#1a1f3d 0%,transparent 60%),
+                                  radial-gradient(1000px 600px at 100% 0%,#0d2a3a 0%,transparent 55%);
+  --surface:#141a2b;    --surface-2:#1a2138;  --surface-3:#222b45;
+  --text:#eef1fa;       --text-2:#b3bbd4;     --text-3:#828bab;
+  --border:#28304b;     --border-2:#3a4467;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4);
+  --shadow:0 4px 14px rgba(0,0,0,.45);
+  --shadow-lg:0 20px 44px rgba(0,0,0,.6);
+
+  --read-done:#5b6486;  --read-now-bg:#6366f1; --read-now-fg:#ffffff;
+  --read-next:#f2f5ff;  --read-sent-bg:rgba(129,140,248,.14);
+}
+
+/* ==========================================================================
+   2. BASE
+   ========================================================================== */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  font-family:var(--font-ui); color:var(--text);
+  background-color:var(--bg); background-image:var(--bg-grad);
+  background-attachment:fixed;
+  line-height:1.55; font-size:15px; min-height:100vh;
+  transition:background-color .3s ease,color .3s ease;
+  overflow-x:hidden;
+}
+h1,h2,h3,h4{margin:0;line-height:1.25;font-weight:700;letter-spacing:-.01em}
+p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:6px}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border-2);border-radius:99px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--text-3);background-clip:content-box;border:3px solid transparent}
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.skip-link{position:absolute;left:-9999px;top:0;z-index:999;background:var(--brand);color:#fff;padding:12px 18px;border-radius:0 0 var(--r) 0;font-weight:700}
+.skip-link:focus{left:0}
+
+/* ==========================================================================
+   3. LAYOUT
+   ========================================================================== */
+.app{max-width:1400px;margin:0 auto;padding:18px clamp(12px,3vw,26px) 40px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+@media(min-width:1080px){
+  .grid{grid-template-columns:minmax(0,360px) minmax(0,1fr);align-items:start}
+  .col-side{position:sticky;top:16px;display:grid;gap:18px;max-height:calc(100vh - 32px);overflow-y:auto;padding-right:4px;scrollbar-gutter:stable}
+  .col-main{display:grid;gap:18px}
+}
+@media(max-width:1079px){ .grid{gap:16px} .col-side,.col-main{display:grid;gap:16px} }
+
+/* ==========================================================================
+   4. HEADER
+   ========================================================================== */
+.masthead{
+  display:flex;flex-wrap:wrap;align-items:center;gap:14px;
+  background:linear-gradient(120deg,var(--brand) 0%,#6d28d9 48%,var(--accent) 100%);
+  color:#fff;border-radius:var(--r-xl);padding:18px clamp(16px,3vw,26px);
+  box-shadow:var(--shadow-lg);margin-bottom:18px;position:relative;overflow:hidden;
+}
+.masthead::after{content:"";position:absolute;inset:0;background:
+  radial-gradient(600px 200px at 85% -40%,rgba(255,255,255,.28),transparent 70%);pointer-events:none}
+.brand{display:flex;align-items:center;gap:14px;min-width:0;flex:1 1 260px;position:relative}
+.brand-mark{
+  width:52px;height:52px;flex:0 0 52px;border-radius:16px;display:grid;place-items:center;
+  background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);
+  backdrop-filter:blur(6px);font-size:26px;line-height:1
+}
+.brand h1{font-size:clamp(19px,2.4vw,25px);color:#fff}
+.brand .tagline{font-size:12.5px;opacity:.92;font-weight:500;letter-spacing:.02em}
+.masthead-actions{display:flex;gap:8px;flex-wrap:wrap;position:relative}
+.chip-btn{
+  display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;
+  background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.3);
+  border-radius:12px;cursor:pointer;font-size:13.5px;font-weight:600;
+  transition:background .18s,transform .18s;white-space:nowrap
+}
+.chip-btn:hover{background:rgba(255,255,255,.3)}
+.chip-btn:active{transform:scale(.96)}
+
+/* ==========================================================================
+   5. CARDS + SECTION HEADINGS
+   ========================================================================== */
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  box-shadow:var(--shadow);overflow:hidden;transition:border-color .2s,box-shadow .2s
+}
+.card:focus-within{border-color:var(--brand)}
+.card-head{
+  display:flex;align-items:center;gap:10px;padding:14px 18px;
+  border-bottom:1px solid var(--border);background:var(--surface-2)
+}
+.card-head .ico{
+  width:32px;height:32px;flex:0 0 32px;border-radius:10px;display:grid;place-items:center;
+  background:var(--brand-100);color:var(--brand-600);font-size:16px
+}
+[data-theme="dark"] .card-head .ico{color:#c7d2fe}
+.card-head h2{font-size:15px;flex:1;min-width:0}
+.card-head .sub{font-size:12px;color:var(--text-3);font-weight:500}
+.card-body{padding:16px 18px}
+.card-body + .card-body{border-top:1px solid var(--border)}
+
+/* collapsible advanced settings */
+details.adv{border-top:1px solid var(--border);background:var(--surface-2)}
+details.adv > summary{
+  cursor:pointer;padding:11px 18px;font-size:13px;font-weight:650;color:var(--text-2);
+  list-style:none;display:flex;align-items:center;gap:8px;user-select:none;min-height:var(--tap)
+}
+details.adv > summary::-webkit-details-marker{display:none}
+details.adv > summary::before{content:"\25B8";transition:transform .2s;font-size:12px;color:var(--brand)}
+details.adv[open] > summary::before{transform:rotate(90deg)}
+details.adv > summary:hover{color:var(--text)}
+details.adv .adv-body{padding:4px 18px 16px}
+
+/* ==========================================================================
+   6. BUTTONS + FORM CONTROLS
+   ========================================================================== */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:var(--tap);padding:0 16px;border-radius:12px;border:1px solid var(--border-2);
+  background:var(--surface);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;
+  transition:background .15s,border-color .15s,transform .12s,box-shadow .15s;
+  white-space:nowrap;text-align:center
+}
+.btn:hover:not(:disabled){background:var(--surface-3);border-color:var(--text-3)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn .k{font-size:11px;opacity:.6;font-family:var(--font-mono)}
+.btn-primary{background:var(--brand);border-color:var(--brand);color:#fff;box-shadow:0 2px 8px rgba(79,70,229,.34)}
+.btn-primary:hover:not(:disabled){background:var(--brand-600);border-color:var(--brand-600)}
+.btn-danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn-danger:hover:not(:disabled){background:var(--danger-600);border-color:var(--danger-600)}
+.btn-ok{background:var(--ok);border-color:var(--ok);color:#04291d}
+.btn-ghost{background:transparent;border-color:var(--border)}
+.btn-sm{min-height:36px;padding:0 11px;font-size:13px;border-radius:10px}
+.btn-lg{min-height:52px;padding:0 22px;font-size:15.5px;border-radius:14px}
+.btn-block{width:100%}
+.btn-icon{min-width:var(--tap);padding:0 10px}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px}
+.btn-row.tight{gap:6px}
+.btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
+
+label.lbl{display:block;font-size:12.5px;font-weight:650;color:var(--text-2);margin-bottom:6px;letter-spacing:.01em}
+.field{margin-bottom:14px}
+.field:last-child{margin-bottom:0}
+input[type=text],input[type=number],select,textarea{
+  width:100%;min-height:var(--tap);padding:10px 12px;border-radius:11px;
+  border:1px solid var(--border-2);background:var(--surface-2);color:var(--text);
+  transition:border-color .15s,background .15s
+}
+input[type=text]:focus,input[type=number]:focus,select:focus,textarea:focus{
+  border-color:var(--brand);background:var(--surface);outline:none;box-shadow:0 0 0 3px rgba(79,70,229,.16)
+}
+textarea{resize:vertical;min-height:150px;line-height:1.6;font-family:var(--font-ui)}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--text-3) 50%),linear-gradient(135deg,var(--text-3) 50%,transparent 50%);
+  background-position:calc(100% - 18px) 52%,calc(100% - 13px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:38px}
+
+input[type=range]{
+  -webkit-appearance:none;appearance:none;width:100%;height:26px;background:transparent;cursor:pointer;margin:0
+}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:99px;background:var(--surface-3);border:1px solid var(--border)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;
+  background:var(--brand);border:3px solid var(--surface);box-shadow:0 1px 5px rgba(0,0,0,.3);transition:transform .12s}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.14)}
+input[type=range]::-moz-range-track{height:8px;border-radius:99px;background:var(--surface-3);border:1px solid var(--border)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--brand);border:3px solid var(--surface);box-shadow:0 1px 5px rgba(0,0,0,.3)}
+
+.switch{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:var(--tap);user-select:none}
+.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.switch .track{width:46px;height:26px;flex:0 0 46px;border-radius:99px;background:var(--surface-3);border:1px solid var(--border-2);position:relative;transition:background .2s,border-color .2s}
+.switch .track::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow-sm);transition:transform .2s}
+.switch input:checked + .track{background:var(--brand);border-color:var(--brand)}
+.switch input:checked + .track::after{transform:translateX(20px)}
+.switch input:focus-visible + .track{outline:3px solid var(--accent);outline-offset:2px}
+.switch .txt{font-size:13.5px;font-weight:600;color:var(--text-2)}
+
+.seg{display:flex;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:4px;gap:4px;flex-wrap:wrap}
+.seg button{
+  flex:1 1 auto;min-width:76px;min-height:38px;border:0;background:transparent;border-radius:9px;
+  font-size:13px;font-weight:650;color:var(--text-2);cursor:pointer;transition:background .16s,color .16s;padding:0 8px
+}
+.seg button:hover{background:var(--surface-3);color:var(--text)}
+.seg button[aria-pressed="true"]{background:var(--brand);color:#fff;box-shadow:0 1px 4px rgba(79,70,229,.4)}
+
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row3{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}
+.inline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hint{font-size:12px;color:var(--text-3);margin-top:6px;line-height:1.5}
+.divider{height:1px;background:var(--border);margin:14px 0}
+
+/* ==========================================================================
+   7. READING / TELEPROMPTER DISPLAY
+   ========================================================================== */
+.reader-shell{position:relative;background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.reader-toolbar{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;
+  border-bottom:1px solid var(--border);background:var(--surface-2)
+}
+.reader-toolbar .spacer{flex:1}
+.reader-viewport{
+  position:relative;overflow-y:auto;overflow-x:hidden;scroll-behavior:auto;
+  height:var(--reader-h,460px);background:var(--surface);
+  transition:height .25s ease
+}
+.reader-inner{
+  max-width:var(--read-width,760px);margin:0 auto;
+  padding:var(--read-pad,42vh) clamp(16px,4vw,42px);
+}
+#scriptDisplay{
+  font-family:var(--read-font,var(--font-read));
+  font-size:var(--read-size,26px);
+  line-height:var(--read-lh,1.85);
+  color:var(--read-next);
+  letter-spacing:.005em;
+}
+#scriptDisplay p{margin:0 0 var(--read-para-gap,1.1em)}
+#scriptDisplay p:last-child{margin-bottom:0}
+.w{border-radius:6px;padding:1px 1px;transition:color .13s ease,background-color .13s ease}
+.w.done{color:var(--read-done)}
+.w.cur{background:var(--read-now-bg);color:var(--read-now-fg);box-shadow:0 0 0 3px var(--read-now-bg);border-radius:5px}
+.sent-active{background:var(--read-sent-bg);border-radius:8px;box-shadow:0 0 0 4px var(--read-sent-bg)}
+/* NOTE: paragraphs must stay unpositioned so that a word's offsetTop is
+   measured against the scrolling viewport, not against its paragraph. */
+.para-anchor{position:static}
+.reader-empty{
+  display:grid;place-items:center;text-align:center;gap:12px;color:var(--text-3);
+  padding:56px 24px;font-family:var(--font-ui);font-size:14.5px
+}
+.reader-empty .big{font-size:46px;line-height:1;opacity:.5}
+.reader-empty h3{font-size:17px;color:var(--text-2)}
+
+/* center guide line for teleprompter */
+.reader-viewport.guide::before{
+  content:"";position:absolute;left:0;right:0;top:50%;height:0;
+  border-top:1px dashed var(--border-2);opacity:.65;pointer-events:none;z-index:2
+}
+
+/* progress bar */
+.progress-wrap{padding:10px 14px;border-top:1px solid var(--border);background:var(--surface-2)}
+.pbar{height:8px;border-radius:99px;background:var(--surface-3);overflow:hidden;border:1px solid var(--border)}
+.pbar > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--brand),var(--accent));transition:width .12s linear}
+.ptimes{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--text-2);margin-top:7px;font-family:var(--font-mono);flex-wrap:wrap}
+
+/* transport */
+.transport{display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px;border-top:1px solid var(--border);background:var(--surface)}
+
+/* ==========================================================================
+   8. WPM SPEED PANEL
+   ========================================================================== */
+.wpm-display{
+  display:flex;align-items:baseline;justify-content:center;gap:8px;
+  padding:8px 0 12px;font-family:var(--font-mono)
+}
+.wpm-display .n{font-size:44px;font-weight:800;color:var(--brand);letter-spacing:-.03em;line-height:1}
+.wpm-display .u{font-size:14px;font-weight:700;color:var(--text-3);letter-spacing:.09em}
+.wpm-scale{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);font-family:var(--font-mono);margin-top:2px}
+.preset{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  min-height:64px;padding:7px 4px;border-radius:11px;border:1px solid var(--border-2);
+  background:var(--surface-2);cursor:pointer;transition:all .15s
+}
+.preset:hover{border-color:var(--brand);background:var(--surface-3)}
+.preset[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff}
+.preset .lvl{font-size:14px;font-weight:800;letter-spacing:.02em;line-height:1.1;color:var(--brand)}
+.preset[aria-pressed="true"] .lvl{color:#fff}
+.preset .v{font-size:12px;font-weight:700;font-family:var(--font-mono);line-height:1.1;opacity:.9}
+.preset .l{font-size:9.5px;font-weight:600;opacity:.72;text-align:center;line-height:1.2}
+
+/* CEFR band badge shown beside the live WPM read-out */
+.lvl-badge{
+  display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:800;letter-spacing:.04em;
+  padding:4px 12px;border-radius:99px;background:var(--brand-100);color:var(--brand-600);
+  border:1px solid var(--brand);margin-left:6px;white-space:nowrap
+}
+[data-theme="dark"] .lvl-badge{background:rgba(129,140,248,.16);color:#c7d2fe}
+.lvl-badge .cap{font-weight:600;opacity:.8;letter-spacing:0}
+
+/* Breath / pause marks rendered inside the script (IPA prosody notation) */
+.bm{
+  color:var(--accent);opacity:.55;font-weight:700;padding:0 .12em;
+  font-family:var(--font-ui);font-size:.72em;vertical-align:.06em;user-select:none
+}
+.bm.long{opacity:.72}
+.w.cur + .bm,.bm.lit{opacity:1;color:var(--warn)}
+/* Held highlight while the speaker would be taking a breath */
+.reader-viewport.breath .w.cur{background:var(--warn);color:#2b1a00;box-shadow:0 0 0 3px var(--warn)}
+[data-theme="dark"] .reader-viewport.breath .w.cur{color:#241700}
+
+/* ==========================================================================
+   9. AUDIO / RECORDER
+   ========================================================================== */
+.filepill{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;
+  background:var(--surface-2);border:1px dashed var(--border-2);font-size:13px;color:var(--text-2);min-height:var(--tap)
+}
+.filepill .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--text)}
+.filepill.has{border-style:solid;border-color:var(--brand);background:var(--brand-100)}
+[data-theme="dark"] .filepill.has{background:rgba(129,140,248,.13)}
+
+.upload-zone{
+  display:flex;flex-direction:column;align-items:center;gap:8px;padding:22px 16px;text-align:center;
+  border:2px dashed var(--border-2);border-radius:var(--r);background:var(--surface-2);
+  cursor:pointer;transition:border-color .18s,background .18s
+}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--brand);background:var(--brand-100)}
+[data-theme="dark"] .upload-zone:hover,[data-theme="dark"] .upload-zone.drag{background:rgba(129,140,248,.1)}
+.upload-zone .ic{font-size:28px;line-height:1}
+.upload-zone .t{font-size:14px;font-weight:700}
+.upload-zone .s{font-size:12px;color:var(--text-3)}
+
+.rec-status{
+  display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r);
+  background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px
+}
+.rec-dot{width:14px;height:14px;flex:0 0 14px;border-radius:50%;background:var(--text-3);transition:background .2s}
+.rec-dot.live{background:var(--danger);animation:pulse 1.15s ease-in-out infinite}
+.rec-dot.paused{background:var(--warn)}
+@keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(239,68,68,.6)}50%{opacity:.65;box-shadow:0 0 0 9px rgba(239,68,68,0)}}
+.rec-status .st{font-size:13.5px;font-weight:700;flex:1;min-width:0}
+.rec-status .tm{font-family:var(--font-mono);font-size:19px;font-weight:700;letter-spacing:-.02em}
+#waveCanvas{display:block;width:100%;height:78px;border-radius:var(--r);background:var(--surface-2);border:1px solid var(--border)}
+.level-meter{height:9px;border-radius:99px;background:var(--surface-3);border:1px solid var(--border);overflow:hidden;margin-top:9px}
+.level-meter > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--ok),var(--warn) 76%,var(--danger));transition:width .07s linear}
+
+audio{width:100%;margin-top:10px;border-radius:12px}
+
+/* ==========================================================================
+   10. STATS DASHBOARD
+   ========================================================================== */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:11px}
+.stat{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r);padding:12px 13px;
+  display:flex;flex-direction:column;gap:3px
+}
+.stat .k{font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em}
+.stat .v{font-size:20px;font-weight:800;font-family:var(--font-mono);letter-spacing:-.02em;color:var(--text)}
+.stat .v.sm{font-size:15px}
+.stat.hl{background:linear-gradient(135deg,var(--brand-100),transparent);border-color:var(--brand)}
+[data-theme="dark"] .stat.hl{background:linear-gradient(135deg,rgba(129,140,248,.16),transparent)}
+
+/* ==========================================================================
+   11. TOASTS / MODALS / COUNTDOWN
+   ========================================================================== */
+#toasts{position:fixed;top:14px;right:14px;z-index:9000;display:flex;flex-direction:column;gap:9px;max-width:min(400px,calc(100vw - 28px));pointer-events:none}
+.toast{
+  display:flex;gap:11px;align-items:flex-start;padding:13px 15px;border-radius:var(--r);
+  background:var(--surface);border:1px solid var(--border);border-left:5px solid var(--brand);
+  box-shadow:var(--shadow-lg);pointer-events:auto;animation:slideIn .26s cubic-bezier(.2,.9,.3,1.2);font-size:13.5px
+}
+.toast.err{border-left-color:var(--danger)} .toast.ok{border-left-color:var(--ok)}
+.toast.warn{border-left-color:var(--warn)} .toast.info{border-left-color:var(--accent)}
+.toast .ic{font-size:17px;line-height:1.2}
+.toast .bd{flex:1;min-width:0}
+.toast .ti{font-weight:750;margin-bottom:2px}
+.toast .ms{color:var(--text-2);line-height:1.45;word-break:break-word}
+.toast .x{background:none;border:0;color:var(--text-3);cursor:pointer;font-size:19px;line-height:1;padding:0 2px}
+.toast.out{animation:slideOut .22s ease forwards}
+@keyframes slideIn{from{opacity:0;transform:translateX(50px)}to{opacity:1;transform:none}}
+@keyframes slideOut{to{opacity:0;transform:translateX(50px)}}
+
+.modal-backdrop{
+  position:fixed;inset:0;z-index:8000;background:rgba(6,9,20,.62);backdrop-filter:blur(4px);
+  display:none;align-items:center;justify-content:center;padding:18px
+}
+.modal-backdrop.open{display:flex;animation:fadeIn .18s ease}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.modal{
+  background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-lg);
+  width:min(620px,100%);max-height:88vh;display:flex;flex-direction:column;overflow:hidden;
+  animation:popIn .22s cubic-bezier(.2,.9,.3,1.15)
+}
+@keyframes popIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.modal header{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--border)}
+.modal header h2{font-size:17px;flex:1}
+.modal .mb{padding:18px 20px;overflow-y:auto;font-size:14px;color:var(--text-2);line-height:1.65}
+.modal .mf{padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;background:var(--surface-2)}
+.modal .mb h3{font-size:14px;color:var(--text);margin:16px 0 7px}
+.modal .mb h3:first-child{margin-top:0}
+.modal .mb ul{margin:0;padding-left:20px} .modal .mb li{margin:5px 0}
+kbd{
+  display:inline-block;min-width:26px;text-align:center;padding:2px 7px;border-radius:6px;font-size:12px;
+  font-family:var(--font-mono);background:var(--surface-3);border:1px solid var(--border-2);
+  border-bottom-width:2px;color:var(--text);font-weight:600
+}
+.kbd-list{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center}
+
+#countdown{
+  position:fixed;inset:0;z-index:8500;display:none;place-items:center;
+  background:rgba(6,9,20,.82);backdrop-filter:blur(7px);color:#fff;text-align:center
+}
+#countdown.open{display:grid}
+#countdown .n{font-size:clamp(90px,26vw,210px);font-weight:800;font-family:var(--font-mono);line-height:1;
+  animation:cdPop .85s ease-out;text-shadow:0 8px 40px rgba(79,70,229,.85)}
+#countdown .c{font-size:16px;opacity:.85;margin-top:12px;letter-spacing:.06em}
+@keyframes cdPop{0%{transform:scale(1.7);opacity:0}30%{transform:scale(1);opacity:1}100%{transform:scale(.92);opacity:.75}}
+
+/* ==========================================================================
+   12. FULLSCREEN / DISTRACTION-FREE PRESENTATION MODE
+   ========================================================================== */
+body.present .masthead,
+body.present .site-footer,
+body.present .col-side,
+body.present .col-main > .card:not(.card-reader){display:none!important}
+body.present .grid,body.present .col-main{display:block!important;gap:0}
+body.present{background:var(--surface);background-image:none;overflow:hidden}
+body.present .app{max-width:none;padding:0;height:100vh;height:100dvh}
+body.present .card-reader{
+  border:0;border-radius:0;box-shadow:none;height:100vh;height:100dvh;display:flex;flex-direction:column
+}
+body.present .reader-toolbar{display:none}
+body.present .reader-viewport{flex:1;height:auto!important}
+body.present #scriptDisplay{font-size:var(--read-size-fs,44px)}
+body.present .reader-inner{max-width:var(--read-width-fs,1100px)}
+body.present .transport{
+  position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;
+  background:var(--surface);border:1px solid var(--border-2);border-radius:99px;
+  box-shadow:var(--shadow-lg);padding:8px 12px;gap:6px;flex-wrap:nowrap;overflow-x:auto;max-width:calc(100vw - 20px);
+  opacity:.32;transition:opacity .25s
+}
+body.present .transport:hover,body.present .transport:focus-within,body.present.showbar .transport{opacity:1}
+body.present .transport .hide-fs{display:none}
+body.present .progress-wrap{
+  position:fixed;left:0;right:0;top:0;z-index:60;background:transparent;border:0;padding:0
+}
+body.present .pbar{border-radius:0;border:0;height:5px}
+body.present .ptimes{
+  position:fixed;top:11px;right:16px;left:auto;margin:0;gap:16px;
+  background:var(--surface-2);border:1px solid var(--border);border-radius:99px;padding:5px 14px;font-size:12px
+}
+.fs-badge{
+  position:fixed;bottom:14px;right:16px;z-index:59;font-size:11.5px;color:var(--text-3);
+  letter-spacing:.05em;font-weight:600;display:none;pointer-events:none
+}
+body.present .fs-badge{display:block}
+@media(max-height:520px){body.present .fs-badge{display:none}}
+body.present .rec-float{
+  position:fixed;top:14px;left:16px;z-index:61;display:none;align-items:center;gap:8px;
+  background:var(--danger);color:#fff;border-radius:99px;padding:6px 14px;font-size:12.5px;font-weight:700;
+  font-family:var(--font-mono);box-shadow:var(--shadow-lg)
+}
+body.present.recording .rec-float{display:flex}
+.rec-float .d{width:9px;height:9px;border-radius:50%;background:#fff;animation:pulse 1.15s infinite}
+
+/* ==========================================================================
+   13. FOOTER
+   ========================================================================== */
+.site-footer{
+  margin-top:24px;padding:22px 18px;text-align:center;border-top:1px solid var(--border)
+}
+.signature{
+  display:inline-flex;align-items:center;gap:10px;font-size:15px;font-weight:700;letter-spacing:.02em;
+  color:var(--text-2);padding:9px 20px;border-radius:99px;background:var(--surface);
+  border:1px solid var(--border);box-shadow:var(--shadow-sm)
+}
+.signature .dot{width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,var(--brand),var(--accent))}
+.footer-note{font-size:12px;color:var(--text-3);margin-top:11px;line-height:1.6;max-width:640px;margin-left:auto;margin-right:auto}
+
+/* ==========================================================================
+   14. UTILITIES / MOTION / PRINT
+   ========================================================================== */
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;
+  background:var(--surface-3);color:var(--text-2);border:1px solid var(--border);letter-spacing:.03em}
+.badge.ok{background:rgba(16,185,129,.14);color:var(--ok);border-color:rgba(16,185,129,.35)}
+.badge.warn{background:rgba(245,158,11,.14);color:var(--warn);border-color:rgba(245,158,11,.35)}
+.badge.err{background:rgba(239,68,68,.14);color:var(--danger);border-color:rgba(239,68,68,.35)}
+.hidden{display:none!important}
+.busy{position:relative;pointer-events:none;opacity:.6}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{
+  animation-duration:.001ms!important;transition-duration:.001ms!important
+}
+@media print{ .masthead,.col-side,.transport,.progress-wrap,.site-footer,#toasts{display:none!important} }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#readerCard">Skip to reading display</a>
+<div id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+
+<div class="app">
+
+  <!-- ====================== 1. HEADER ====================== -->
+  <header class="masthead">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">&#127908;</div>
+      <div>
+        <h1>VoxRead <span style="font-weight:400;opacity:.85">&middot; Voice-Over Reading Practice</span></h1>
+        <div class="tagline">Natural speaking pace for A1&ndash;C1 &middot; 80&ndash;280 WPM &middot; Thought groups &middot; Record &amp; export</div>
+      </div>
+    </div>
+    <div class="masthead-actions">
+      <button class="chip-btn" id="btnTheme" type="button" aria-label="Toggle light or dark theme">
+        <span id="themeIcon" aria-hidden="true">&#9789;</span><span id="themeText">Dark</span>
+      </button>
+      <button class="chip-btn" id="btnFocus" type="button" aria-pressed="false" aria-label="Toggle distraction-free mode">
+        <span aria-hidden="true">&#9678;</span><span>Focus</span>
+      </button>
+      <button class="chip-btn" id="btnFsTop" type="button" aria-label="Enter fullscreen presentation mode">
+        <span aria-hidden="true">&#9974;</span><span>Fullscreen</span>
+      </button>
+      <button class="chip-btn" id="btnHelp" type="button" aria-label="Open help and keyboard shortcuts">
+        <span aria-hidden="true">?</span><span>Help</span>
+      </button>
+      <button class="chip-btn" id="btnPrivacy" type="button" aria-label="Open privacy notice">
+        <span aria-hidden="true">&#128274;</span><span>Privacy</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- ============ LEFT COLUMN ============ -->
+    <div class="col-side">
+
+      <!-- ---------- 2. SCRIPT IMPORT & EDITING ---------- -->
+      <section class="card" aria-labelledby="h-script">
+        <div class="card-head">
+          <span class="ico" aria-hidden="true">&#128196;</span>
+          <h2 id="h-script">Script</h2>
+          <span class="sub" id="libDocxBadge"></span>
+        </div>
+        <div class="card-body">
+          <div class="upload-zone" id="dropZone" tabindex="0" role="button"
+               aria-label="Upload a Word .docx or .txt file, or drop a file here">
+            <span class="ic" aria-hidden="true">&#8681;</span>
+            <span class="t">Drop a file or click to browse</span>
+            <span class="s">Word <b>.docx</b> &middot; plain text <b>.txt</b> &middot; max 20 MB</span>
+          </div>
+          <input type="file" id="fileScript" accept=".docx,.txt,.md,text/plain" class="visually-hidden"
+                 aria-label="Choose a script file">
+
+          <div class="filepill" id="scriptFilePill" style="margin-top:12px">
+            <span aria-hidden="true">&#128209;</span>
+            <span class="nm" id="scriptFileName">No file imported &mdash; you can paste text below</span>
+          </div>
+
+          <div class="field" style="margin-top:14px">
+            <label class="lbl" for="scriptTitle">Script title</label>
+            <input type="text" id="scriptTitle" placeholder="Untitled script" maxlength="120">
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="scriptEditor">Script text <span style="font-weight:500;color:var(--text-3)">(editable &mdash; blank line = new paragraph)</span></label>
+            <textarea id="scriptEditor" placeholder="Paste or type your script here...&#10;&#10;Leave a blank line between paragraphs." spellcheck="true" aria-describedby="scriptCounts"></textarea>
+            <div class="hint" id="scriptCounts">0 words &middot; 0 sentences &middot; 0 paragraphs</div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="btnApplyScript" type="button">&#10003; Load into reader</button>
+            <button class="btn btn-sm" id="btnRestore" type="button" disabled title="Restore the text exactly as it was imported">&#8630; Restore original</button>
+            <button class="btn btn-sm" id="btnSample" type="button">&#9998; Sample</button>
+            <button class="btn btn-sm btn-ghost" id="btnClearScript" type="button">&#10005; Clear</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 3. READING SPEED ---------- -->
+      <section class="card" aria-labelledby="h-speed">
+        <div class="card-head">
+          <span class="ico" aria-hidden="true">&#9201;</span>
+          <h2 id="h-speed">Speaking pace</h2>
+          <span class="sub">80&ndash;280 WPM &middot; A1&ndash;C1</span>
+        </div>
+        <div class="card-body">
+          <div class="wpm-display">
+            <span class="n" id="wpmBig">140</span><span class="u">WPM</span>
+            <span class="lvl-badge" id="lvlBadge" aria-live="polite">B1+ <span class="cap">Conversational</span></span>
+          </div>
+
+          <div class="inline" style="gap:8px;flex-wrap:nowrap">
+            <button class="btn btn-icon btn-sm" id="btnWpmDown" type="button" aria-label="Decrease pace by 5 WPM">&minus;</button>
+            <input type="range" id="wpmRange" min="80" max="280" step="5" value="140"
+                   aria-label="Speaking pace in words per minute" aria-valuemin="80" aria-valuemax="280" aria-valuenow="140">
+            <button class="btn btn-icon btn-sm" id="btnWpmUp" type="button" aria-label="Increase pace by 5 WPM">+</button>
+          </div>
+          <div class="wpm-scale" aria-hidden="true"><span>80 · A1</span><span>140 · B1+</span><span>210 · C1</span><span>280</span></div>
+
+          <div class="row2" style="margin-top:12px;align-items:end">
+            <div>
+              <label class="lbl" for="wpmNumber">Exact WPM</label>
+              <input type="number" id="wpmNumber" min="80" max="280" step="1" value="140" inputmode="numeric">
+            </div>
+            <div>
+              <label class="lbl" for="highlightMode">Chunking</label>
+              <select id="highlightMode" aria-label="Choose how the script is chunked and highlighted">
+                <option value="phrase" selected>Thought groups (recommended)</option>
+                <option value="word">Word by word</option>
+                <option value="sentence">Sentence by sentence</option>
+                <option value="scroll">Continuous teleprompter scroll</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+          <label class="lbl">CEFR level presets</label>
+          <div class="btn-grid" id="presetGrid" role="group" aria-label="Speaking pace presets by CEFR level"></div>
+          <div class="hint">Pace can be changed live &mdash; the reader will not restart. Native conversational
+            English sits around 140&ndash;160 WPM.</div>
+        </div>
+
+        <details class="adv" open>
+          <summary>Natural speech pacing</summary>
+          <div class="adv-body">
+            <label class="switch"><input type="checkbox" id="naturalPacing" checked><span class="track"></span>
+              <span class="txt">Breathe at punctuation (natural rhythm)</span></label>
+            <div class="hint" style="margin:2px 0 10px">
+              Real speakers do not deliver every word at the same rate. With this on, the highlight holds
+              briefly at commas, longer at full stops, and longest between paragraphs &mdash; so learners
+              practise phrasing and breathing, not just speed.
+            </div>
+            <div class="field">
+              <label class="lbl" for="pauseStrength">Pause length
+                <span id="pauseStrengthVal" style="float:right;font-family:var(--font-mono);font-weight:600">100%</span></label>
+              <input type="range" id="pauseStrength" min="0" max="200" step="10" value="100"
+                     aria-label="Pause length as a percentage of the natural value">
+              <div class="hint">Lower for fluent C1 delivery, higher for A1&ndash;A2 learners who need more
+                thinking and breathing time.</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="showBreathMarks" checked><span class="track"></span>
+              <span class="txt">Show breath marks in the script (<b>|</b> short, <b>‖</b> long)</span></label>
+            <div class="hint" id="paceInfo" style="margin-top:8px;padding:9px 11px;background:var(--surface-3);
+                 border-radius:10px;border:1px solid var(--border)">Load a script to see the pacing breakdown.</div>
+          </div>
+        </details>
+
+        <details class="adv">
+          <summary>Countdown &amp; sound cues</summary>
+          <div class="adv-body">
+            <div class="field">
+              <label class="lbl" for="countdownSel">Countdown before start</label>
+              <select id="countdownSel">
+                <option value="0">No countdown</option>
+                <option value="3" selected>3 seconds</option>
+                <option value="5">5 seconds</option>
+                <option value="10">10 seconds</option>
+              </select>
+            </div>
+            <label class="switch"><input type="checkbox" id="cueSound" checked><span class="track"></span>
+              <span class="txt">Sound cues (countdown, start, pause, end)</span></label>
+            <label class="switch"><input type="checkbox" id="optGuide"><span class="track"></span>
+              <span class="txt">Show centre guide line</span></label>
+            <label class="switch"><input type="checkbox" id="optReduceMotion"><span class="track"></span>
+              <span class="txt">Reduce motion / animation</span></label>
+          </div>
+        </details>
+      </section>
+
+      <!-- ---------- 4. BACKGROUND MUSIC ---------- -->
+      <section class="card" aria-labelledby="h-music">
+        <div class="card-head">
+          <span class="ico" aria-hidden="true">&#127925;</span>
+          <h2 id="h-music">Background music</h2>
+        </div>
+        <div class="card-body">
+          <div class="btn-row" style="margin-bottom:10px">
+            <button class="btn btn-sm" id="btnPickMusic" type="button">&#128193; Choose audio</button>
+            <button class="btn btn-sm btn-ghost" id="btnRemoveMusic" type="button" disabled>&#10005; Remove</button>
+          </div>
+          <input type="file" id="fileMusic" accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac" class="visually-hidden" aria-label="Choose a background music file">
+
+          <div class="filepill" id="musicPill">
+            <span aria-hidden="true">&#9835;</span>
+            <span class="nm" id="musicName">No music loaded</span>
+            <span class="badge" id="musicDur">--:--</span>
+          </div>
+
+          <audio id="musicEl" preload="metadata" aria-label="Background music player"></audio>
+
+          <div class="btn-row tight" style="margin-top:12px">
+            <button class="btn btn-sm" id="btnMusicPlay" type="button" disabled aria-label="Play or pause background music">&#9654; Play</button>
+            <button class="btn btn-sm" id="btnMusicRestart" type="button" disabled aria-label="Restart music from the beginning">&#8635;</button>
+            <button class="btn btn-sm" id="btnMusicStop" type="button" disabled aria-label="Stop music">&#9632;</button>
+            <button class="btn btn-sm" id="btnMusicMute" type="button" disabled aria-pressed="false" aria-label="Mute or unmute music">&#128266;</button>
+            <button class="btn btn-sm" id="btnMusicLoop" type="button" disabled aria-pressed="false" aria-label="Loop music">&#128257;</button>
+          </div>
+
+          <div class="field" style="margin-top:14px">
+            <label class="lbl" for="musicSeek">Position <span id="musicTime" style="float:right;font-family:var(--font-mono);font-weight:600">0:00 / 0:00</span></label>
+            <input type="range" id="musicSeek" min="0" max="1000" value="0" step="1" disabled aria-label="Seek music position">
+          </div>
+          <div class="field">
+            <label class="lbl" for="musicVol">Music volume <span id="musicVolVal" style="float:right;font-family:var(--font-mono);font-weight:600">35%</span></label>
+            <input type="range" id="musicVol" min="0" max="100" value="35" aria-label="Background music volume">
+          </div>
+        </div>
+
+        <details class="adv">
+          <summary>Playback fades</summary>
+          <div class="adv-body">
+            <label class="switch"><input type="checkbox" id="fadeEnabled" checked><span class="track"></span>
+              <span class="txt">Fade in on play / fade out on stop</span></label>
+            <div class="field" style="margin-top:8px">
+              <label class="lbl" for="fadeDur">Fade duration <span id="fadeDurVal" style="float:right;font-family:var(--font-mono);font-weight:600">2.0 s</span></label>
+              <input type="range" id="fadeDur" min="0" max="10" step="0.5" value="2" aria-label="Fade duration in seconds">
+            </div>
+            <label class="switch"><input type="checkbox" id="musicAutoStart"><span class="track"></span>
+              <span class="txt">Start music automatically with the reader</span></label>
+          </div>
+        </details>
+      </section>
+
+    </div><!-- /col-side -->
+
+    <!-- ============ RIGHT COLUMN ============ -->
+    <div class="col-main">
+
+      <!-- ---------- 5. READER / TELEPROMPTER ---------- -->
+      <section class="card card-reader present-keep reader-shell" id="readerCard" aria-labelledby="h-reader">
+        <div class="card-head" style="border-bottom:0">
+          <span class="ico" aria-hidden="true">&#128250;</span>
+          <h2 id="h-reader">Reading display</h2>
+          <span class="sub" id="readerTitleOut">Untitled script</span>
+        </div>
+
+        <div class="reader-toolbar">
+          <div class="inline" style="gap:6px">
+            <label class="lbl" for="fontSize" style="margin:0">Size</label>
+            <input type="range" id="fontSize" min="16" max="72" value="26" style="width:96px" aria-label="Text size">
+            <span class="badge" id="fontSizeVal">26px</span>
+          </div>
+          <div class="inline" style="gap:6px">
+            <label class="lbl" for="lineHeight" style="margin:0">Spacing</label>
+            <input type="range" id="lineHeight" min="1.2" max="3.2" step="0.05" value="1.85" style="width:88px" aria-label="Line spacing">
+            <span class="badge" id="lineHeightVal">1.85</span>
+          </div>
+          <div class="inline" style="gap:6px">
+            <label class="lbl" for="readWidth" style="margin:0">Width</label>
+            <input type="range" id="readWidth" min="420" max="1400" step="20" value="760" style="width:88px" aria-label="Reading area width">
+            <span class="badge" id="readWidthVal">760px</span>
+          </div>
+          <div class="inline" style="gap:6px">
+            <label class="lbl" for="readerHeight" style="margin:0">Height</label>
+            <input type="range" id="readerHeight" min="260" max="900" step="20" value="460" style="width:80px" aria-label="Reading area height">
+          </div>
+          <div class="spacer"></div>
+          <select id="readFont" class="btn btn-sm" style="min-height:36px;width:auto;padding:0 32px 0 11px" aria-label="Reading font">
+            <option value="var(--font-read)">Serif</option>
+            <option value="var(--font-ui)">Sans</option>
+            <option value="var(--font-mono)">Mono</option>
+          </select>
+          <select id="paraJump" class="btn btn-sm" style="min-height:36px;width:auto;max-width:180px;padding:0 32px 0 11px" aria-label="Jump to paragraph">
+            <option value="">Jump to paragraph…</option>
+          </select>
+        </div>
+
+        <div class="reader-viewport" id="readerViewport" tabindex="0" role="region" aria-label="Script reading area. Click any word to set the start position.">
+          <div class="reader-inner">
+            <div id="scriptDisplay">
+              <div class="reader-empty" id="readerEmpty">
+                <span class="big" aria-hidden="true">&#128214;</span>
+                <h3>No script loaded yet</h3>
+                <p>Import a Word document, upload a .txt file, or paste your text in the <b>Script</b> panel &mdash; then press <b>Load into reader</b>.</p>
+                <p style="font-size:12.5px">Tip: press <kbd>Space</kbd> to play/pause and <kbd>F</kbd> for fullscreen.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="pbar" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progBar"><i id="progFill"></i></div>
+          <div class="ptimes">
+            <span id="tElapsed">Elapsed 0:00</span>
+            <span id="tPct">0%</span>
+            <span id="tRemain">Left 0:00</span>
+            <span id="tTotal">Total 0:00</span>
+          </div>
+        </div>
+
+        <div class="transport" role="group" aria-label="Playback controls">
+          <button class="btn btn-primary btn-lg" id="btnPlay" type="button" aria-label="Start or pause reading">&#9654; Start <span class="k">Space</span></button>
+          <button class="btn" id="btnStop" type="button" aria-label="Stop reading">&#9632; Stop</button>
+          <button class="btn" id="btnRestart" type="button" aria-label="Restart from the beginning">&#8635; Restart</button>
+          <button class="btn btn-icon" id="btnPrev" type="button" aria-label="Previous sentence">&#9664;&#9664;</button>
+          <button class="btn btn-icon" id="btnNext" type="button" aria-label="Next sentence">&#9654;&#9654;</button>
+          <button class="btn hide-fs" id="btnTop" type="button" aria-label="Return to the beginning of the script">&#8593; Top</button>
+          <button class="btn btn-danger" id="btnRecTransport" type="button" aria-label="Start or stop recording">&#11044; Record <span class="k">R</span></button>
+          <button class="btn btn-ghost" id="btnFs" type="button" aria-label="Toggle fullscreen">&#9974; <span class="hide-fs">Fullscreen</span></button>
+        </div>
+      </section>
+      <div class="fs-badge present-keep">Designed by teacher Hung</div>
+      <div class="rec-float present-keep" id="recFloat"><span class="d"></span><span id="recFloatTime">0:00</span> REC</div>
+
+      <!-- ---------- 6. VOICE RECORDING ---------- -->
+      <section class="card" aria-labelledby="h-rec">
+        <div class="card-head">
+          <span class="ico" aria-hidden="true">&#127897;</span>
+          <h2 id="h-rec">Voice recording</h2>
+          <span class="sub" id="recSupportBadge"></span>
+        </div>
+        <div class="card-body">
+          <div class="rec-status">
+            <span class="rec-dot" id="recDot" aria-hidden="true"></span>
+            <span class="st" id="recStatus">Idle &mdash; microphone not started</span>
+            <span class="tm" id="recTime">0:00</span>
+          </div>
+
+          <canvas id="waveCanvas" aria-hidden="true"></canvas>
+          <div class="level-meter" aria-hidden="true"><i id="levelFill"></i></div>
+          <div class="hint" id="levelHint">Input level appears here once the microphone is active.</div>
+
+          <div class="field" style="margin-top:14px">
+            <label class="lbl" for="micSelect">Microphone</label>
+            <select id="micSelect" aria-label="Select microphone input"><option value="">Default microphone</option></select>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-danger" id="btnRecStart" type="button">&#11044; Start recording</button>
+            <button class="btn" id="btnRecPause" type="button" disabled>&#10073;&#10073; Pause</button>
+            <button class="btn" id="btnRecStop" type="button" disabled>&#9632; Stop</button>
+            <button class="btn btn-ghost" id="btnRecCancel" type="button" disabled>&#10005; Cancel</button>
+            <button class="btn btn-ghost" id="btnRecRedo" type="button" disabled>&#8635; Re-record</button>
+          </div>
+
+          <label class="switch" style="margin-top:8px"><input type="checkbox" id="optRecAutoRead" checked><span class="track"></span>
+            <span class="txt">Start the teleprompter automatically when recording begins</span></label>
+        </div>
+
+        <details class="adv">
+          <summary>Microphone processing</summary>
+          <div class="adv-body">
+            <label class="switch"><input type="checkbox" id="optEchoCancel" checked><span class="track"></span><span class="txt">Echo cancellation</span></label>
+            <label class="switch"><input type="checkbox" id="optNoiseSup" checked><span class="track"></span><span class="txt">Noise suppression</span></label>
+            <label class="switch"><input type="checkbox" id="optAutoGain" checked><span class="track"></span><span class="txt">Automatic gain control</span></label>
+            <div class="hint">Turn these off for the most natural voice-over tone if your room is already quiet. Changes apply to the next recording.</div>
+          </div>
+        </details>
+      </section>
+
+      <!-- ---------- 7. PLAYBACK & EXPORT ---------- -->
+      <section class="card" aria-labelledby="h-export">
+        <div class="card-head">
+          <span class="ico" aria-hidden="true">&#128190;</span>
+          <h2 id="h-export">Playback &amp; export</h2>
+          <span class="sub" id="libMp3Badge"></span>
+        </div>
+        <div class="card-body">
+          <div class="filepill" id="takePill">
+            <span aria-hidden="true">&#127911;</span>
+            <span class="nm" id="takeName">No recording yet</span>
+            <span class="badge" id="takeMeta">&mdash;</span>
+          </div>
+          <audio id="playbackEl" controls preload="metadata" aria-label="Recorded take playback"></audio>
+
+          <div class="divider"></div>
+
+          <div class="field">
+            <label class="lbl">Export mode</label>
+            <div class="seg" id="exportMode" role="group" aria-label="Export mode">
+              <button type="button" data-mode="voice" aria-pressed="true">Voice only</button>
+              <button type="button" data-mode="mix" aria-pressed="false">Voice + music</button>
+            </div>
+          </div>
+
+          <div class="row2">
+            <div class="field">
+              <label class="lbl" for="exportName">File name</label>
+              <input type="text" id="exportName" placeholder="voiceover-2026-07-27_0930" maxlength="120">
+            </div>
+            <div class="field">
+              <label class="lbl" for="exportFormat">Format</label>
+              <select id="exportFormat">
+                <option value="mp3" selected>MP3 (converted)</option>
+                <option value="wav">WAV (uncompressed)</option>
+                <option value="raw">Original browser format</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary btn-lg btn-block" id="btnExport" type="button" disabled>&#8681; Export audio</button>
+          </div>
+          <div class="hint" id="exportHint">Record a take first. Everything is converted on your own device &mdash; nothing is uploaded.</div>
+        </div>
+
+        <details class="adv" id="mixAdv">
+          <summary>Voice + music mix settings</summary>
+          <div class="adv-body">
+            <div class="row2">
+              <div class="field">
+                <label class="lbl" for="mixVoiceVol">Voice volume <span id="mixVoiceVolVal" style="float:right;font-family:var(--font-mono)">100%</span></label>
+                <input type="range" id="mixVoiceVol" min="0" max="150" value="100" aria-label="Voice volume in the mix">
+              </div>
+              <div class="field">
+                <label class="lbl" for="mixMusicVol">Music volume <span id="mixMusicVolVal" style="float:right;font-family:var(--font-mono)">22%</span></label>
+                <input type="range" id="mixMusicVol" min="0" max="100" value="22" aria-label="Music volume in the mix">
+              </div>
+            </div>
+            <div class="row3">
+              <div class="field">
+                <label class="lbl" for="mixMusicStart">Music start (s)</label>
+                <input type="number" id="mixMusicStart" min="0" step="0.5" value="0">
+              </div>
+              <div class="field">
+                <label class="lbl" for="mixFadeIn">Fade in (s)</label>
+                <input type="number" id="mixFadeIn" min="0" max="30" step="0.5" value="1.5">
+              </div>
+              <div class="field">
+                <label class="lbl" for="mixFadeOut">Fade out (s)</label>
+                <input type="number" id="mixFadeOut" min="0" max="30" step="0.5" value="2.5">
+              </div>
+            </div>
+            <label class="switch"><input type="checkbox" id="mixLoop" checked><span class="track"></span>
+              <span class="txt">Loop music until the voice recording ends</span></label>
+            <label class="switch"><input type="checkbox" id="mixDuck" checked><span class="track"></span>
+              <span class="txt">Keep the voice on top (safety limiter, prevents music from overpowering)</span></label>
+            <div class="hint">Recommended: music at 15&ndash;25% so speech stays clearly intelligible.</div>
+          </div>
+        </details>
+      </section>
+
+      <!-- ---------- 8. PRACTICE STATISTICS ---------- -->
+      <section class="card" aria-labelledby="h-stats">
+        <div class="card-head">
+          <span class="ico" aria-hidden="true">&#128200;</span>
+          <h2 id="h-stats">Practice dashboard</h2>
+          <span class="sub" id="statTitle">Untitled script</span>
+        </div>
+        <div class="card-body">
+          <div class="stats">
+            <div class="stat"><span class="k">Words</span><span class="v" id="sWords">0</span></div>
+            <div class="stat"><span class="k" id="sSentLabel">Thought groups</span><span class="v" id="sSent">0</span></div>
+            <div class="stat hl"><span class="k">Target pace</span><span class="v" id="sWpm">140</span></div>
+            <div class="stat hl"><span class="k">CEFR level</span><span class="v sm" id="sLevel">B1+</span></div>
+            <div class="stat"><span class="k">Estimated time</span><span class="v" id="sEst">0:00</span></div>
+            <div class="stat"><span class="k">Breathing time</span><span class="v sm" id="sPause">&mdash;</span></div>
+            <div class="stat"><span class="k">Progress</span><span class="v" id="sProg">0%</span></div>
+            <div class="stat"><span class="k">Actual recording</span><span class="v" id="sActual">&mdash;</span></div>
+            <div class="stat"><span class="k">Est. vs actual</span><span class="v sm" id="sDiff">&mdash;</span></div>
+            <div class="stat"><span class="k">Your real pace</span><span class="v sm" id="sRealWpm">&mdash;</span></div>
+            <div class="stat"><span class="k">Attempts</span><span class="v" id="sAttempts">0</span></div>
+            <div class="stat"><span class="k">Previous take</span><span class="v" id="sPrev">&mdash;</span></div>
+          </div>
+          <div class="btn-row" style="margin-top:14px">
+            <button class="btn btn-sm btn-ghost" id="btnResetStats" type="button">Reset session statistics</button>
+          </div>
+        </div>
+      </section>
+
+    </div><!-- /col-main -->
+  </div><!-- /grid -->
+
+  <!-- ====================== 9. FOOTER ====================== -->
+  <footer class="site-footer">
+    <div class="signature"><span class="dot" aria-hidden="true"></span>Designed by teacher Hung</div>
+    <p class="footer-note">
+      VoxRead runs entirely inside your browser. Documents, recordings and music files are processed locally
+      on this device and are never uploaded to any server.
+    </p>
+  </footer>
+</div><!-- /app -->
+
+<!-- ====================== COUNTDOWN OVERLAY ====================== -->
+<div id="countdown" role="alertdialog" aria-live="assertive" aria-label="Countdown before reading starts">
+  <div>
+    <div class="n" id="countdownNum">3</div>
+    <div class="c" id="countdownCaption">Get ready…</div>
+  </div>
+</div>
+
+<!-- ====================== HELP MODAL ====================== -->
+<div class="modal-backdrop" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="modal">
+    <header><span aria-hidden="true">&#10068;</span><h2 id="helpTitle">Help &amp; keyboard shortcuts</h2>
+      <button class="btn btn-sm btn-ghost" data-close-modal type="button" aria-label="Close">&#10005;</button></header>
+    <div class="mb">
+      <h3>Quick start</h3>
+      <ul>
+        <li>Import a <b>.docx</b> or <b>.txt</b> file, or paste your script, then press <b>Load into reader</b>.</li>
+        <li>Choose a highlight mode and a speed, then press <b>Start</b>.</li>
+        <li>Click any word in the reading area to set the starting position.</li>
+        <li>Press <b>Record</b> to capture your voice-over while the script scrolls.</li>
+      </ul>
+      <h3>Keyboard shortcuts</h3>
+      <div class="kbd-list">
+        <kbd>Space</kbd><span>Play / pause reading</span>
+        <kbd>R</kbd><span>Start / stop recording</span>
+        <kbd>&larr;</kbd><span>Previous sentence</span>
+        <kbd>&rarr;</kbd><span>Next sentence</span>
+        <kbd>&uarr;</kbd><span>Increase pace (+5 WPM)</span>
+        <kbd>&darr;</kbd><span>Decrease pace (&minus;5 WPM)</span>
+        <kbd>F</kbd><span>Enter / exit fullscreen</span>
+        <kbd>D</kbd><span>Toggle distraction-free focus mode</span>
+        <kbd>Home</kbd><span>Return to the beginning</span>
+        <kbd>Esc</kbd><span>Close fullscreen or any dialog</span>
+      </div>
+      <h3>About MP3 export</h3>
+      <p>Browsers record audio in WebM or MP4/AAC, not MP3. VoxRead converts your take to a real MP3 using a
+      LAME-based encoder that runs on your device. If the encoder cannot be loaded, VoxRead will tell you and
+      offer WAV or the original format instead &mdash; it never renames another format to <code>.mp3</code>.</p>
+      <h3>CEFR pace guide</h3>
+      <p>These are speaking paces, not reading-in-your-head paces. Everything on this platform is built
+      around the rate a learner at each level can actually produce out loud with clear articulation.</p>
+      <ul>
+        <li><b>A1 &middot; 80 WPM</b> &mdash; very slow, one idea at a time, generous breathing space</li>
+        <li><b>A2 &middot; 100 WPM</b> &mdash; slow and clear, short memorised phrases</li>
+        <li><b>B1 &middot; 120 WPM</b> &mdash; steady, still noticeably deliberate</li>
+        <li><b>B1+ &middot; 140 WPM</b> &mdash; conversational; the low end of native speech</li>
+        <li><b>B2 &middot; 160 WPM</b> &mdash; natural native pace (about TED-talk speed)</li>
+        <li><b>B2+ &middot; 180 WPM</b> &mdash; confident presenting, news-broadcast pace</li>
+        <li><b>C1 &middot; 210 WPM</b> &mdash; fluent, fast native conversation</li>
+        <li><b>C1+ &middot; 240 WPM</b> &mdash; rapid delivery; a stretch target, not a daily goal</li>
+      </ul>
+      <p>For reference: IELTS listening recordings run near 140 WPM, audiobooks 150&ndash;160,
+      and relaxed native conversation 140&ndash;160.</p>
+
+      <h3>Natural pacing and breath marks</h3>
+      <p>With <b>Natural speech pacing</b> on, the highlight does not crawl at a mechanical constant rate.
+      It holds at punctuation the way a real speaker breathes &mdash; briefly at a comma, longer at a full
+      stop, longest between paragraphs. The <b>|</b> and <b>‖</b> marks in the script show learners exactly
+      where those breaths fall, and the highlight turns amber while it is holding.</p>
+      <p>Raise <b>Pause length</b> for A1&ndash;A2 learners who need thinking time; lower it for C1 learners
+      working on connected, flowing delivery. Turn the whole feature off for pure metronome drilling.</p>
+      <p><b>The WPM number is always the overall pace</b>, measured the way it is in every study of speech:
+      total words divided by total time, silence included. Setting 160 WPM really does deliver the script at
+      160 words per minute end to end &mdash; the words themselves come out a little faster to make room for
+      the breaths. The pacing panel shows both figures, and <b>Your real pace</b> in the dashboard is measured
+      the same way, so it is directly comparable with the target.</p>
+
+      <h3>Thought groups</h3>
+      <p><b>Thought groups</b> is the default chunking mode because fluency in speech comes from grouping
+      words into meaningful units, not from producing words one at a time. Word-by-word mode is useful for
+      A1 pronunciation drilling; sentence mode suits confident B2&ndash;C1 learners.</p>
+    </div>
+    <div class="mf"><button class="btn btn-primary" data-close-modal type="button">Got it</button></div>
+  </div>
+</div>
+
+<!-- ====================== PRIVACY MODAL ====================== -->
+<div class="modal-backdrop" id="privacyModal" role="dialog" aria-modal="true" aria-labelledby="privTitle">
+  <div class="modal">
+    <header><span aria-hidden="true">&#128274;</span><h2 id="privTitle">Privacy notice</h2>
+      <button class="btn btn-sm btn-ghost" data-close-modal type="button" aria-label="Close">&#10005;</button></header>
+    <div class="mb">
+      <ul>
+        <li><b>Documents are processed locally.</b> Word and text files are read with your browser's own file
+        APIs. They are never sent anywhere.</li>
+        <li><b>Microphone recordings stay on your device.</b> Audio is captured, mixed and encoded in this
+        browser tab and is discarded when you close it.</li>
+        <li><b>Music files stay on your device</b> and are only read to play back or mix locally.</li>
+        <li><b>Files leave only when you choose to download them.</b> Export writes a file to your own computer.</li>
+        <li><b>No account, no database, no analytics, no tracking.</b></li>
+      </ul>
+      <p style="margin-top:12px">The only network requests this page can make are the two optional helper
+      libraries listed at the top of its source code (Word import and MP3 encoding), loaded from a public CDN.
+      Once the page has loaded, the app works with no internet connection.</p>
+    </div>
+    <div class="mf"><button class="btn btn-primary" data-close-modal type="button">Close</button></div>
+  </div>
+</div>
+
+<!-- ====================== EXTERNAL LIBRARIES (optional) ====================== -->
+<!-- mammoth.js - Microsoft Word (.docx) text extraction. Graceful fallback if blocked/offline. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"
+        crossorigin="anonymous" referrerpolicy="no-referrer" onerror="window.__mammothFailed=true"></script>
+<!-- lamejs - LAME-based MP3 encoder. Graceful fallback to WAV if blocked/offline. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.0/lame.min.js"
+        crossorigin="anonymous" referrerpolicy="no-referrer" onerror="window.__lameFailed=true"></script>
+
+<script>
+"use strict";
+/* ============================================================================
+   VoxRead application script
+   Sections:
+     A. Utilities, DOM helpers, toast + modal system, global error guard
+     B. Theme, appearance, preferences
+     C. Script import (.docx / .txt / paste), parsing, tokenising, rendering
+     D. Teleprompter playback engine + speed control + statistics
+     E. Background music engine (transport, volume, loop, seek, fades)
+     F. Voice recorder (MediaRecorder + analyser visualiser)
+     G. Audio export: WAV encoder, MP3 (lamejs) encoder, offline voice+music mix
+     H. Fullscreen / focus mode, keyboard shortcuts, boot
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- A. UTILS */
+const $  = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const MAX_DOC_BYTES   = 20 * 1024 * 1024;   // 20 MB script file cap
+const MAX_AUDIO_BYTES = 120 * 1024 * 1024;  // 120 MB music file cap
+
+/** Format seconds as m:ss (or h:mm:ss when long). */
+function fmtTime(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0")
+               : m + ":" + String(s).padStart(2, "0");
+}
+/** Signed difference label, e.g. "+12s slower". */
+function fmtDiff(sec) {
+  const a = Math.abs(Math.round(sec));
+  if (a === 0) return "on target";
+  return (sec > 0 ? "+" : "-") + fmtTime(a) + (sec > 0 ? " slower" : " faster");
+}
+/** Timestamp suitable for a default filename. */
+function stamp() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate())
+       + "_" + p(d.getHours()) + p(d.getMinutes());
+}
+/** Strip characters that are illegal in file names. */
+function safeName(name, fallback) {
+  const clean = String(name || "")
+    .replace(/[\\/:*?"<>|]+/g, " ")   // strip characters that are illegal in file names
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\s/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "");
+  return clean || fallback;
+}
+function bytesLabel(b) {
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b / 1024).toFixed(0) + " KB";
+  return (b / 1048576).toFixed(1) + " MB";
+}
+
+/* --------------------------------------------------------------- Toasts */
+const TOAST_ICONS = { ok: "✓", err: "⚠", warn: "⚠", info: "ℹ" };
+/** Show a non-blocking notification. type: ok | err | warn | info */
+function toast(type, title, message, ms) {
+  try {
+    const wrap = $("#toasts");
+    if (!wrap) return;
+    const el = document.createElement("div");
+    el.className = "toast " + (type || "info");
+    el.setAttribute("role", type === "err" ? "alert" : "status");
+    el.innerHTML =
+      '<span class="ic" aria-hidden="true"></span><div class="bd"><div class="ti"></div><div class="ms"></div></div>' +
+      '<button class="x" type="button" aria-label="Dismiss notification">×</button>';
+    $(".ic", el).textContent = TOAST_ICONS[type] || TOAST_ICONS.info;
+    $(".ti", el).textContent = title || "";
+    $(".ms", el).textContent = message || "";
+    const kill = () => { el.classList.add("out"); setTimeout(() => el.remove(), 240); };
+    $(".x", el).addEventListener("click", kill);
+    wrap.appendChild(el);
+    while (wrap.children.length > 4) wrap.firstElementChild.remove();
+    setTimeout(kill, ms || (type === "err" ? 8500 : 4600));
+  } catch (e) { /* notifications must never break the app */ }
+}
+
+/* ------------------------------------------------- Global error guard
+   A failure in one feature must never take down the whole platform.       */
+window.addEventListener("error", function (e) {
+  console.error("[VoxRead]", e.error || e.message);
+  toast("err", "Something went wrong", "A minor error occurred but the app is still running. " +
+        (e.message ? "(" + String(e.message).slice(0, 120) + ")" : ""));
+});
+window.addEventListener("unhandledrejection", function (e) {
+  console.error("[VoxRead] unhandled rejection", e.reason);
+  toast("err", "Operation failed", String((e.reason && e.reason.message) || e.reason || "Unknown error").slice(0, 160));
+});
+/** Wrap a handler so a throw inside it is reported, not fatal. */
+function guard(fn, label) {
+  return function () {
+    try { return fn.apply(this, arguments); }
+    catch (err) {
+      console.error("[VoxRead]" + (label ? " " + label : ""), err);
+      toast("err", label || "Action failed", err && err.message ? err.message : "Unexpected error.");
+    }
+  };
+}
+
+/* --------------------------------------------------------------- Modals */
+let lastFocused = null;
+function openModal(id) {
+  const m = document.getElementById(id);
+  if (!m) return;
+  lastFocused = document.activeElement;
+  m.classList.add("open");
+  const f = m.querySelector("button, [href], input, select, textarea");
+  if (f) f.focus();
+}
+function closeModal(m) {
+  (m ? [m] : $$(".modal-backdrop.open")).forEach(x => x.classList.remove("open"));
+  if (lastFocused && lastFocused.focus) { try { lastFocused.focus(); } catch (e) {} }
+}
+$$("[data-close-modal]").forEach(b => b.addEventListener("click", () => closeModal(b.closest(".modal-backdrop"))));
+$$(".modal-backdrop").forEach(bd => bd.addEventListener("mousedown", e => { if (e.target === bd) closeModal(bd); }));
+$("#btnHelp").addEventListener("click", () => openModal("helpModal"));
+$("#btnPrivacy").addEventListener("click", () => openModal("privacyModal"));
+
+/* -------------------------------------------- Cue tones (WebAudio, no files) */
+let cueCtx = null;
+/** Short synthesised beep used for countdown/start/pause/end cues. */
+function cue(kind) {
+  if (!$("#cueSound").checked) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    cueCtx = cueCtx || new AC();
+    if (cueCtx.state === "suspended") cueCtx.resume();
+    const map = { tick: [660, 0.07, 0.16], go: [990, 0.22, 0.22], pause: [420, 0.14, 0.16], end: [523, 0.5, 0.2] };
+    const conf = map[kind] || map.tick;
+    const freq = conf[0], dur = conf[1], vol = conf[2];
+    const t = cueCtx.currentTime;
+    const osc = cueCtx.createOscillator(), g = cueCtx.createGain();
+    osc.type = "sine"; osc.frequency.setValueAtTime(freq, t);
+    if (kind === "end") osc.frequency.exponentialRampToValueAtTime(freq * 1.5, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(cueCtx.destination);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  } catch (e) { /* audio cues are optional */ }
+}
+
+/* ------------------------------------------------- B. THEME & APPEARANCE */
+const PREF_KEY = "voxread.prefs.v1";
+/** Preferences are kept for convenience only; no script or audio data is stored. */
+function savePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch (e) {} }
+function loadPrefs() { try { return JSON.parse(localStorage.getItem(PREF_KEY) || "{}"); } catch (e) { return {}; } }
+
+function setTheme(mode) {
+  document.documentElement.setAttribute("data-theme", mode);
+  $("#themeIcon").textContent = mode === "dark" ? "☼" : "☽";
+  $("#themeText").textContent = mode === "dark" ? "Light" : "Dark";
+  const prefs = loadPrefs(); prefs.theme = mode; savePrefs(prefs);
+}
+$("#btnTheme").addEventListener("click", () => {
+  setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+});
+
+/* Appearance sliders drive CSS custom properties on :root. */
+function applyAppearance() {
+  const root = document.documentElement.style;
+  const size = +$("#fontSize").value, lh = +$("#lineHeight").value,
+        w = +$("#readWidth").value, h = +$("#readerHeight").value;
+  root.setProperty("--read-size", size + "px");
+  root.setProperty("--read-size-fs", Math.round(size * 1.6) + "px");
+  root.setProperty("--read-lh", String(lh));
+  root.setProperty("--read-width", w + "px");
+  root.setProperty("--read-width-fs", Math.min(1400, Math.round(w * 1.45)) + "px");
+  root.setProperty("--reader-h", h + "px");
+  root.setProperty("--read-font", $("#readFont").value);
+  $("#fontSizeVal").textContent = size + "px";
+  $("#lineHeightVal").textContent = lh.toFixed(2);
+  $("#readWidthVal").textContent = w + "px";
+  const prefs = loadPrefs();
+  prefs.size = size; prefs.lh = lh; prefs.w = w; prefs.h = h; prefs.font = $("#readFont").value;
+  savePrefs(prefs);
+}
+["#fontSize", "#lineHeight", "#readWidth", "#readerHeight", "#readFont"]
+  .forEach(s => $(s).addEventListener("input", guard(applyAppearance, "Appearance")));
+
+$("#optGuide").addEventListener("change", e =>
+  $("#readerViewport").classList.toggle("guide", e.target.checked));
+$("#optReduceMotion").addEventListener("change", e =>
+  document.body.classList.toggle("reduce-motion", e.target.checked));
+
+/* =========================================================================
+   C. SCRIPT IMPORT, PARSING, RENDERING
+   ========================================================================= */
+
+/** Central script model. */
+const S = {
+  rawText: "",          // current script text
+  originalText: "",     // text exactly as imported (for "Restore original")
+  originalName: "",
+  paragraphs: [],       // [{ text, sentFrom, sentTo }]
+  sentences: [],        // [{ paraIndex, wordFrom, wordTo, text }]
+  phrases: [],          // [{ sentIndex, wordFrom, wordTo }]
+  words: [],            // [{ text, sentIndex, phraseIndex, paraIndex, el }]
+  units: [],            // active highlight units -> { wordFrom, wordTo, words, pauseW }
+  cum: null,            // cumulative timeline cost before each unit
+  totalWords: 0,
+  totalCost: 0,         // total timeline length in word-equivalents (words + pauses)
+  totalPauseW: 0        // pause portion of the timeline
+};
+
+const SAMPLE_TEXT =
+"Good morning, everyone. Thank you for being here today.\n\n" +
+"Your voice is an instrument. Like any instrument, it responds to practice, to patience, and to breath. " +
+"When you slow down, your listener leans in. When you speed up, you create energy. Good speaking is " +
+"knowing exactly when to do each one.\n\n" +
+"Start at eighty words per minute. That is slower than it feels, and it gives every consonant room to " +
+"land. Notice where you breathe: after a comma, take a short rest; after a full stop, take a full one.\n\n" +
+"Now move up to one hundred and forty. This is the pace of ordinary conversation between two native " +
+"speakers. Keep the same clear endings, but let the words flow together into groups.\n\n" +
+"When you are ready, try two hundred and ten. At this speed you cannot think word by word any more. " +
+"You have to think in whole phrases, and that is exactly what fluency means.\n\n" +
+"Take a breath. Smile before you begin. And remember: clarity always wins over speed.";
+
+/* --------------------------------------------------- .docx text extraction */
+function mammothReady() { return typeof window.mammoth !== "undefined" && !window.__mammothFailed; }
+
+/**
+ * Read a .docx file and return plain text with paragraph breaks preserved.
+ * Uses mammoth.js when available; otherwise raises a clear, actionable error.
+ */
+function readDocx(file) {
+  return new Promise(function (resolve, reject) {
+    if (!mammothReady()) {
+      reject(new Error("The Word import library could not be loaded (you may be offline). " +
+        "Open the document in Word and choose Save As -> Plain Text (.txt), or simply copy the text and paste it below."));
+      return;
+    }
+    const fr = new FileReader();
+    fr.onerror = function () { reject(new Error("The file could not be read from disk.")); };
+    fr.onload = function () {
+      window.mammoth.extractRawText({ arrayBuffer: fr.result })
+        .then(function (res) {
+          const txt = (res && res.value ? res.value : "").replace(/\r\n?/g, "\n").trim();
+          if (!txt) {
+            reject(new Error("This Word document contains no readable text. " +
+              "Text inside images, text boxes or SmartArt cannot be extracted."));
+            return;
+          }
+          resolve(txt);
+        })
+        .catch(function () {
+          reject(new Error("This Word document could not be parsed. It may be corrupted, " +
+            "password-protected, or saved in the old .doc format - re-save it as .docx and try again."));
+        });
+    };
+    fr.readAsArrayBuffer(file);
+  });
+}
+
+/** Read a .txt / .md file as UTF-8 text. */
+function readPlain(file) {
+  return new Promise(function (resolve, reject) {
+    const fr = new FileReader();
+    fr.onerror = function () { reject(new Error("The text file could not be read.")); };
+    fr.onload = function () {
+      const t = String(fr.result || "").replace(/\r\n?/g, "\n").trim();
+      if (!t) { reject(new Error("That text file is empty.")); return; }
+      resolve(t);
+    };
+    fr.readAsText(file, "UTF-8");
+  });
+}
+
+/** Route an imported file to the right reader, with validation. */
+async function importFile(file) {
+  if (!file) return;
+  const name = file.name || "script";
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  if (file.size > MAX_DOC_BYTES) {
+    toast("err", "File too large", '"' + name + '" is ' + bytesLabel(file.size) +
+      ". The limit is " + bytesLabel(MAX_DOC_BYTES) + ". Please split the script into smaller parts.");
+    return;
+  }
+  if (file.size === 0) { toast("err", "Empty file", '"' + name + '" contains no data.'); return; }
+  if (["doc", "pdf", "rtf", "odt", "pages"].indexOf(ext) >= 0) {
+    toast("err", "Unsupported format", "." + ext + " files are not supported. Save the document as " +
+      ".docx or .txt, or paste the text directly.");
+    return;
+  }
+  if (["docx", "txt", "md"].indexOf(ext) < 0) {
+    toast("err", "Unsupported format", "Only Word .docx and plain .txt files can be imported. " +
+      "You can always paste text directly into the editor.");
+    return;
+  }
+  const zone = $("#dropZone");
+  zone.classList.add("busy");
+  try {
+    const text = ext === "docx" ? await readDocx(file) : await readPlain(file);
+    S.originalText = text;
+    S.originalName = name;
+    $("#scriptEditor").value = text;
+    $("#scriptFileName").textContent = name + "  -  " + bytesLabel(file.size);
+    $("#scriptFilePill").classList.add("has");
+    $("#btnRestore").disabled = false;
+    if (!$("#scriptTitle").value.trim()) $("#scriptTitle").value = name.replace(/\.[^.]+$/, "");
+    updateEditorCounts();
+    applyScript();
+    toast("ok", "Script imported", name + " - " + S.totalWords + " words ready to read.");
+  } catch (err) {
+    toast("err", "Import failed", err && err.message ? err.message : "The file could not be imported.");
+  } finally {
+    zone.classList.remove("busy");
+  }
+}
+
+/* File input + drag & drop wiring */
+$("#dropZone").addEventListener("click", function () { $("#fileScript").click(); });
+$("#dropZone").addEventListener("keydown", function (e) {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#fileScript").click(); }
+});
+$("#fileScript").addEventListener("change", guard(function (e) {
+  if (e.target.files && e.target.files[0]) importFile(e.target.files[0]);
+  e.target.value = "";
+}, "File import"));
+["dragenter", "dragover"].forEach(function (ev) {
+  $("#dropZone").addEventListener(ev, function (e) { e.preventDefault(); $("#dropZone").classList.add("drag"); });
+});
+["dragleave", "drop"].forEach(function (ev) {
+  $("#dropZone").addEventListener(ev, function (e) { e.preventDefault(); $("#dropZone").classList.remove("drag"); });
+});
+$("#dropZone").addEventListener("drop", guard(function (e) {
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) importFile(f);
+}, "Drop import"));
+
+/* ------------------------------------------------------------- Tokenising */
+
+/* Common abbreviations that end in a full stop but do NOT end a sentence. */
+const ABBREVIATIONS = /(^|\s)(mr|mrs|ms|dr|prof|rev|hon|st|sr|jr|vs|etc|eg|ie|fig|no|vol|pp|approx|dept|est|inc|ltd|co|univ|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)$/i;
+
+/**
+ * Split a paragraph into sentences, keeping terminal punctuation attached.
+ *
+ * This scanner walks the paragraph character by character and slices only at
+ * real sentence boundaries, so NO text can ever be dropped: the concatenation
+ * of the returned sentences always contains every original word. A full stop
+ * is treated as a boundary only when it is followed by whitespace (or the end
+ * of the paragraph) and is not part of an abbreviation, an initial, or a
+ * dotted acronym such as U.S.A.
+ */
+function splitSentences(para) {
+  const text = String(para || "");
+  const out = [];
+  const TERM = /[.!?…]/, CLOSERS = /["'”’)\]]/;
+  let start = 0;
+
+  for (let i = 0; i < text.length; i++) {
+    if (!TERM.test(text[i])) continue;
+
+    let j = i;                                    // consume a run of terminators (?!, ...)
+    while (j + 1 < text.length && TERM.test(text[j + 1])) j++;
+    let k = j + 1;                                // consume closing quotes / brackets
+    while (k < text.length && CLOSERS.test(text[k])) k++;
+
+    const atEnd = k >= text.length;
+    const spaceFollows = !atEnd && /\s/.test(text[k]);
+    if (!atEnd && !spaceFollows) { i = k - 1; continue; }   // e.g. "3.5", "U.S.A"
+
+    // Abbreviation / initial detection (single "." only)
+    const before = text.slice(start, i);
+    const lastWordMatch = before.match(/(\S+)$/);
+    const lastWord = lastWordMatch ? lastWordMatch[1] : "";
+    const singleDot = (j === i && text[i] === ".");
+    const isAbbrev = singleDot && !atEnd && (
+      ABBREVIATIONS.test(" " + lastWord) ||
+      lastWord.length === 1 ||                                  // initials: "J. Smith"
+      /^(?:[A-Za-z]\.)+[A-Za-z]$/.test(lastWord)                // acronyms: "U.S.A"
+    );
+    if (isAbbrev) { i = k - 1; continue; }
+
+    const piece = text.slice(start, k).trim();
+    if (piece) out.push(piece);
+    let n = k;
+    while (n < text.length && /\s/.test(text[n])) n++;          // skip the gap
+    start = n;
+    i = n - 1;
+  }
+
+  if (start < text.length) {
+    const tail = text.slice(start).trim();
+    if (tail) out.push(tail);
+  }
+  if (!out.length) { const t = text.trim(); return t ? [t] : []; }
+  return out;
+}
+
+/** Group the words of one sentence into natural breath-phrases (2-6 words). */
+function groupPhrases(words, from, to) {
+  const groups = [];
+  const CONNECTORS = /^(and|but|or|because|so|which|that|when|while|if|although|however)$/i;
+  let start = from;
+  for (let i = from; i < to; i++) {
+    const cur = words[i].text;
+    const nxt = words[i + 1] ? words[i + 1].text.replace(/[^\w']/g, "") : "";
+    const isBreak = /[,;:—–)]$/.test(cur) || CONNECTORS.test(nxt);
+    const len = i - start + 1;
+    if (i === to - 1 || (isBreak && len >= 2) || len >= 6) {
+      groups.push({ wordFrom: start, wordTo: i + 1 });
+      start = i + 1;
+    }
+  }
+  return groups;
+}
+
+/** Build the paragraph / sentence / phrase / word model from raw text. */
+function tokenize(text) {
+  S.paragraphs = []; S.sentences = []; S.phrases = []; S.words = [];
+  const paras = String(text || "").split(/\n\s*\n+/)
+    .map(function (p) { return p.replace(/\s*\n\s*/g, " ").trim(); })
+    .filter(Boolean);
+
+  paras.forEach(function (ptext, pi) {
+    const sentFrom = S.sentences.length;
+    splitSentences(ptext).forEach(function (stext) {
+      const si = S.sentences.length;
+      const wordFrom = S.words.length;
+      stext.split(/\s+/).filter(Boolean).forEach(function (wtext) {
+        S.words.push({ text: wtext, sentIndex: si, phraseIndex: -1, paraIndex: pi, el: null });
+      });
+      const wordTo = S.words.length;
+      if (wordTo === wordFrom) return;             // skip punctuation-only fragments
+      S.sentences.push({ paraIndex: pi, wordFrom: wordFrom, wordTo: wordTo, text: stext });
+      groupPhrases(S.words, wordFrom, wordTo).forEach(function (g) {
+        const phi = S.phrases.length;
+        S.phrases.push({ sentIndex: si, wordFrom: g.wordFrom, wordTo: g.wordTo });
+        for (let k = g.wordFrom; k < g.wordTo; k++) S.words[k].phraseIndex = phi;
+      });
+    });
+    if (S.sentences.length > sentFrom) {
+      S.paragraphs.push({ text: ptext, sentFrom: sentFrom, sentTo: S.sentences.length });
+    }
+  });
+  S.totalWords = S.words.length;
+}
+
+/* -------------------------------------------------------------------------
+   NATURAL SPEECH PACING
+   A real speaker does not deliver every word at a constant rate: they breathe.
+   Each pause is expressed here in "word-equivalents" — how many words' worth
+   of time the speaker holds — so the pause automatically scales with the
+   chosen WPM (a slow A1 speaker naturally pauses longer than a fast C1 one).
+   ------------------------------------------------------------------------- */
+const PAUSE = {
+  paragraph: 2.4,   // full stop plus a topic change: the longest breath
+  ellipsis:  1.6,   // trailing-off "..."
+  sentence:  1.3,   // . ! ?
+  clause:    0.7,   // ; : — –
+  comma:     0.5,   // ,
+  group:     0.3    // an unpunctuated thought-group boundary
+};
+
+function naturalPacingOn() { const el = $("#naturalPacing"); return !el || el.checked; }
+function pauseScale() {
+  const el = $("#pauseStrength");
+  return el ? clamp((+el.value || 0) / 100, 0, 2) : 1;
+}
+
+/**
+ * How long the speaker holds after the last word of a unit, in word-equivalents.
+ * Returns 0 when natural pacing is switched off (pure metronome pacing).
+ */
+function unitPauseWeight(wordTo, mode) {
+  if (!naturalPacingOn()) return 0;
+  const last = S.words[wordTo - 1];
+  if (!last) return 0;
+  const t = last.text;
+  const next = S.words[wordTo];
+  const endsParagraph = !next || next.paraIndex !== last.paraIndex;
+
+  let w;
+  if (endsParagraph)                                w = PAUSE.paragraph;
+  else if (/(\.\.\.|…)["'”’)\]]*$/.test(t))         w = PAUSE.ellipsis;
+  else if (/[.!?]["'”’)\]]*$/.test(t))              w = PAUSE.sentence;
+  else if (/[;:—–]["'”’)\]]*$/.test(t))             w = PAUSE.clause;
+  else if (/,["'”’)\]]*$/.test(t))                  w = PAUSE.comma;
+  else                                              w = (mode === "phrase") ? PAUSE.group : 0;
+
+  return w * pauseScale();
+}
+
+/**
+ * Rebuild the highlight-unit list for the current chunking mode, then build the
+ * timeline. Each unit costs (its words + its trailing pause) word-equivalents,
+ * and S.cum holds the running total, so the engine can convert a position on
+ * the timeline into a unit with a single forward walk.
+ */
+function buildUnits() {
+  const mode = $("#highlightMode").value;
+  if (mode === "word") {
+    S.units = S.words.map(function (w, i) { return { wordFrom: i, wordTo: i + 1 }; });
+  } else if (mode === "phrase") {
+    S.units = S.phrases.map(function (p) { return { wordFrom: p.wordFrom, wordTo: p.wordTo }; });
+  } else {                                     // "sentence" and "scroll" both step per sentence
+    S.units = S.sentences.map(function (s) { return { wordFrom: s.wordFrom, wordTo: s.wordTo }; });
+  }
+  buildTimeline();
+}
+
+/** Recompute unit costs and the cumulative timeline (cheap; call after any
+    change to pacing settings). */
+function buildTimeline() {
+  const mode = $("#highlightMode").value;
+  S.cum = new Float64Array(S.units.length + 1);
+  S.totalPauseW = 0;
+  let acc = 0;
+  for (let i = 0; i < S.units.length; i++) {
+    const u = S.units[i];
+    u.words = u.wordTo - u.wordFrom;
+    u.pauseW = unitPauseWeight(u.wordTo, mode);
+    S.totalPauseW += u.pauseW;
+    S.cum[i] = acc;
+    acc += u.words + u.pauseW;
+  }
+  S.cum[S.units.length] = acc;
+  S.totalCost = acc;                            // total timeline length, in word-equivalents
+}
+
+/* ------------------------------------------------------------- Rendering */
+
+/** Render the script into the reading area as individually addressable words. */
+function renderScript() {
+  const host = $("#scriptDisplay");
+  host.innerHTML = "";
+  if (!S.words.length) {
+    host.innerHTML =
+      '<div class="reader-empty"><span class="big" aria-hidden="true">&#128214;</span>' +
+      '<h3>No script loaded yet</h3><p>Import a Word document, upload a .txt file, or paste your text in the ' +
+      '<b>Script</b> panel &mdash; then press <b>Load into reader</b>.</p></div>';
+    $("#paraJump").innerHTML = '<option value="">Jump to paragraph…</option>';
+    return;
+  }
+  // Breath marks: map "last word of a unit" -> pause weight, so the learner can
+  // see where a natural speaker would breathe. | = short hold, ‖ = long hold.
+  const marks = {};
+  if ($("#showBreathMarks").checked && naturalPacingOn()) {
+    S.units.forEach(function (u) {
+      const next = S.words[u.wordTo];
+      const last = S.words[u.wordTo - 1];
+      const endsPara = last && (!next || next.paraIndex !== last.paraIndex);
+      if (u.pauseW > 0.01 && !endsPara) marks[u.wordTo - 1] = u.pauseW;
+    });
+  }
+
+  const frag = document.createDocumentFragment();
+  S.paragraphs.forEach(function (p, pi) {
+    const pEl = document.createElement("p");
+    pEl.className = "para-anchor";
+    pEl.id = "para-" + pi;
+    pEl.setAttribute("data-p", String(pi));
+    for (let si = p.sentFrom; si < p.sentTo; si++) {
+      const sent = S.sentences[si];
+      const sEl = document.createElement("span");
+      sEl.className = "sent";
+      sEl.setAttribute("data-s", String(si));
+      for (let k = sent.wordFrom; k < sent.wordTo; k++) {
+        const wEl = document.createElement("span");
+        wEl.className = "w";
+        wEl.setAttribute("data-w", String(k));
+        wEl.textContent = S.words[k].text;
+        S.words[k].el = wEl;
+        sEl.appendChild(wEl);
+        if (marks[k] !== undefined) {
+          const bm = document.createElement("span");
+          const long = marks[k] >= 1.0;
+          bm.className = "bm" + (long ? " long" : "");
+          bm.setAttribute("aria-hidden", "true");
+          bm.textContent = long ? " ‖" : " |";
+          bm.title = long ? "Long pause — take a full breath" : "Short pause";
+          sEl.appendChild(bm);
+        }
+        if (k < sent.wordTo - 1) sEl.appendChild(document.createTextNode(" "));
+      }
+      pEl.appendChild(sEl);
+      if (si < p.sentTo - 1) pEl.appendChild(document.createTextNode(" "));
+    }
+    frag.appendChild(pEl);
+  });
+  host.appendChild(frag);
+
+  // Paragraph jump menu
+  const sel = $("#paraJump");
+  sel.innerHTML = '<option value="">Jump to paragraph…</option>';
+  S.paragraphs.forEach(function (p, i) {
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = (i + 1) + ". " + p.text.slice(0, 44) + (p.text.length > 44 ? "…" : "");
+    sel.appendChild(o);
+  });
+}
+
+/* ----------------------------------------------------- Editor <-> reader */
+function countsOf(text) {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean).length;
+  const paras = String(text || "").split(/\n\s*\n+/).map(function (s) { return s.trim(); }).filter(Boolean).length;
+  let sents = 0;
+  String(text || "").split(/\n\s*\n+/).forEach(function (p) {
+    const t = p.replace(/\s*\n\s*/g, " ").trim();
+    if (t) sents += splitSentences(t).length;
+  });
+  return { words: words, paras: paras, sents: sents };
+}
+function updateEditorCounts() {
+  const c = countsOf($("#scriptEditor").value);
+  $("#scriptCounts").textContent = c.words + " words · " + c.sents + " sentences · " + c.paras + " paragraphs";
+}
+$("#scriptEditor").addEventListener("input", updateEditorCounts);
+
+/** Commit the editor content to the reading display. */
+function applyScript() {
+  const text = $("#scriptEditor").value;
+  if (!text.trim()) {
+    toast("warn", "Nothing to load", "The script is empty. Paste some text or import a file first.");
+    return;
+  }
+  stopPlayback(true);
+  S.rawText = text;
+  tokenize(text);
+  if (!S.words.length) {
+    toast("err", "No readable text", "This script contains no readable words after processing.");
+    return;
+  }
+  buildUnits();
+  renderScript();
+  E.pos = 0; E.totalElapsed = 0; E.lastPaintIdx = -1; E.lastSentIdx = -1; E.inPause = false;
+  paintHighlights(true); refreshStats(); updateProgress();
+  const title = $("#scriptTitle").value.trim() || "Untitled script";
+  $("#readerTitleOut").textContent = title;
+  $("#statTitle").textContent = title;
+  scrollToUnit(true);
+}
+$("#btnApplyScript").addEventListener("click", guard(applyScript, "Load script"));
+$("#scriptTitle").addEventListener("input", function () {
+  const t = $("#scriptTitle").value.trim() || "Untitled script";
+  $("#readerTitleOut").textContent = t; $("#statTitle").textContent = t;
+});
+$("#btnRestore").addEventListener("click", guard(function () {
+  if (!S.originalText) { toast("warn", "Nothing to restore", "No file has been imported in this session."); return; }
+  $("#scriptEditor").value = S.originalText;
+  updateEditorCounts(); applyScript();
+  toast("ok", "Original restored", "The script was reset to the imported version of " + (S.originalName || "the file") + ".");
+}, "Restore"));
+$("#btnClearScript").addEventListener("click", guard(function () {
+  if ($("#scriptEditor").value.trim() &&
+      !confirm("Clear the current script? Your imported original can still be restored.")) return;
+  stopPlayback(true);
+  $("#scriptEditor").value = "";
+  $("#scriptFileName").textContent = "No file imported — you can paste text below";
+  $("#scriptFilePill").classList.remove("has");
+  S.rawText = ""; tokenize(""); buildUnits(); renderScript();
+  updateEditorCounts(); refreshStats(); updateProgress();
+  toast("info", "Script cleared", "The reading area is now empty.");
+}, "Clear"));
+$("#btnSample").addEventListener("click", guard(function () {
+  $("#scriptEditor").value = SAMPLE_TEXT;
+  if (!$("#scriptTitle").value.trim()) $("#scriptTitle").value = "Voice-over warm-up";
+  updateEditorCounts(); applyScript();
+  toast("ok", "Sample loaded", "A practice passage is ready in the reader.");
+}, "Sample"));
+
+/* =========================================================================
+   D. TELEPROMPTER PLAYBACK ENGINE
+   -------------------------------------------------------------------------
+   The engine keeps a single floating-point cursor, E.pos, measured in
+   word-equivalents along the timeline built by buildTimeline(). Every frame
+   it advances by  dt / 60000 * WPM. Because breath pauses are also stored in
+   word-equivalents, one formula covers both speech and silence, and changing
+   the pace or the pause length mid-session takes effect instantly without
+   restarting. Everything else — highlighting, progress, scrolling, timings —
+   is derived from that one number.
+   ========================================================================= */
+const E = {
+  playing: false,
+  pos: 0,             // floating cursor along the timeline, in word-equivalents
+  totalElapsed: 0,    // real milliseconds spent reading
+  lastTs: 0,
+  raf: 0,
+  lastPaintIdx: -1,
+  lastSentIdx: -1,
+  scrollTarget: 0,
+  inPause: false,
+  counting: false     // countdown in progress
+};
+
+/* Speaking-pace envelope for A1–C1 learners. */
+const WPM_MIN = 80, WPM_MAX = 280, WPM_STEP = 5, WPM_DEFAULT = 140;
+
+const STATS = { attempts: 0, lastTake: 0, prevTake: 0, lastEstimate: 0 };
+
+function wpm() { return clamp(parseInt($("#wpmNumber").value, 10) || WPM_DEFAULT, WPM_MIN, WPM_MAX); }
+function mode() { return $("#highlightMode").value; }
+function hasScript() { return S.words.length > 0; }
+
+/** Index of the highlight unit that owns the current timeline position. */
+function currentUnitIndex() {
+  if (!S.units.length || !S.cum) return 0;
+  const p = clamp(E.pos, 0, Math.max(0, S.totalCost - 1e-6));
+  // units are contiguous and ordered -> walk forward from the last known one
+  let i = clamp(E.lastPaintIdx < 0 ? 0 : E.lastPaintIdx, 0, S.units.length - 1);
+  if (S.cum[i] > p) i = 0;
+  while (i < S.units.length - 1 && S.cum[i + 1] <= p) i++;
+  return i;
+}
+
+/** True while the cursor sits inside a unit's trailing breath pause. */
+function inPauseNow() {
+  const i = currentUnitIndex(), u = S.units[i];
+  if (!u || !u.pauseW) return false;
+  return (E.pos - S.cum[i]) >= u.words;
+}
+
+/** The word the reader is currently on (for seeking and sentence stepping). */
+function currentWordIndex() {
+  const i = currentUnitIndex(), u = S.units[i];
+  if (!u) return 0;
+  const into = clamp(E.pos - S.cum[i], 0, Math.max(0, u.words - 0.0001));
+  return clamp(u.wordFrom + Math.floor(into), 0, Math.max(0, S.totalWords - 1));
+}
+
+/** Words actually delivered so far — pause time does not count as words. */
+function wordsRead() {
+  const i = currentUnitIndex(), u = S.units[i];
+  if (!u) return 0;
+  return clamp(u.wordFrom + clamp(E.pos - S.cum[i], 0, u.words), 0, S.totalWords);
+}
+
+/** Convert a timeline position into an absolute word index. */
+function posForWord(w) {
+  const target = clamp(w, 0, S.totalWords);
+  let i = 0;
+  while (i < S.units.length - 1 && S.units[i].wordTo <= target) i++;
+  const u = S.units[i];
+  if (!u) return 0;
+  return clamp(S.cum[i] + clamp(target - u.wordFrom, 0, u.words), 0, S.totalCost);
+}
+
+/* -------------------------------------------------------------------------
+   GROSS vs ARTICULATION RATE
+   When people say "native conversation runs at 140-160 WPM" they mean the
+   GROSS speaking rate: total words divided by total time, pauses included.
+   So the selected WPM must always describe the whole delivery. The timeline
+   is longer than the word count (it contains pauses), therefore the cursor
+   must travel faster than 1 word-equivalent per word-time to finish on
+   schedule. That multiplier is paceFactor().
+
+   Result: choosing "B2 - 160 WPM" really does produce 160 words per minute
+   end to end, with roughly a fifth of that time spent breathing - exactly
+   like a real speaker at that level.
+   ------------------------------------------------------------------------- */
+function paceFactor() {
+  return (S.totalWords && S.totalCost) ? (S.totalCost / S.totalWords) : 1;
+}
+/** Total delivery time at the selected gross pace, breath pauses included. */
+function estimatedSeconds() { return S.totalWords ? (S.totalWords / wpm()) * 60 : 0; }
+/** How much of that delivery time is silence. */
+function pauseSeconds() {
+  return S.totalCost ? (S.totalPauseW / S.totalCost) * estimatedSeconds() : 0;
+}
+/** The rate at which words themselves are spoken, between the pauses. */
+function articulationWpm() { return Math.round(wpm() * paceFactor()); }
+
+/* ------------------------------------------------------------ CEFR bands */
+const CEFR_BANDS = [
+  { max: 89,  level: "A1",  cap: "Very slow" },
+  { max: 109, level: "A2",  cap: "Slow & clear" },
+  { max: 129, level: "B1",  cap: "Steady" },
+  { max: 149, level: "B1+", cap: "Conversational" },
+  { max: 169, level: "B2",  cap: "Natural native" },
+  { max: 194, level: "B2+", cap: "Confident" },
+  { max: 224, level: "C1",  cap: "Fluent" },
+  { max: 9999, level: "C1+", cap: "Rapid native" }
+];
+/** Which CEFR speaking band a given pace falls into. */
+function levelFor(v) {
+  for (let i = 0; i < CEFR_BANDS.length; i++) if (v <= CEFR_BANDS[i].max) return CEFR_BANDS[i];
+  return CEFR_BANDS[CEFR_BANDS.length - 1];
+}
+
+/* ------------------------------------------------------------ Highlighting */
+function setWordClass(k, cls) {
+  const el = S.words[k] && S.words[k].el;
+  if (el && el.className !== cls) el.className = cls;
+}
+function fullRepaint(unit) {
+  for (let k = 0; k < S.words.length; k++) {
+    setWordClass(k, k < unit.wordFrom ? "w done" : (k < unit.wordTo ? "w cur" : "w"));
+  }
+}
+/** Update word classes and the active-sentence band. */
+function paintHighlights(force) {
+  if (!hasScript() || !S.units.length) return;
+  const idx = currentUnitIndex();
+  const unit = S.units[idx];
+  if (force || idx !== E.lastPaintIdx) {
+    if (force || idx < E.lastPaintIdx || E.lastPaintIdx < 0) {
+      fullRepaint(unit);                       // jump / rewind -> repaint everything
+    } else {
+      const old = S.units[E.lastPaintIdx];
+      for (let k = old.wordFrom; k < unit.wordFrom; k++) setWordClass(k, "w done");
+      for (let k = unit.wordFrom; k < unit.wordTo; k++) setWordClass(k, "w cur");
+    }
+    E.lastPaintIdx = idx;
+
+    // Sentence band (helps in word / phrase modes and in continuous scroll)
+    const sIdx = S.words[clamp(unit.wordFrom, 0, S.words.length - 1)].sentIndex;
+    if (sIdx !== E.lastSentIdx) {
+      const prev = $('.sent[data-s="' + E.lastSentIdx + '"]', $("#scriptDisplay"));
+      if (prev) prev.classList.remove("sent-active");
+      const now = $('.sent[data-s="' + sIdx + '"]', $("#scriptDisplay"));
+      if (now) now.classList.add("sent-active");
+      E.lastSentIdx = sIdx;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------- Scrolling */
+function reducedMotion() {
+  return $("#optReduceMotion").checked ||
+    (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+/** Distance from the top of the scrolling viewport to an element, robust to
+    whatever element happens to be the offsetParent. */
+function offsetTopIn(el, container) {
+  let y = 0, node = el;
+  while (node && node !== container) {
+    y += node.offsetTop;
+    node = node.offsetParent;
+  }
+  return y;
+}
+
+/** Compute (and optionally jump to) the scroll offset that centres the cursor. */
+function scrollToUnit(immediate) {
+  const vp = $("#readerViewport");
+  if (!hasScript()) { E.scrollTarget = 0; return; }
+  if (mode() === "scroll" && E.playing) {
+    const max = Math.max(0, vp.scrollHeight - vp.clientHeight);
+    E.scrollTarget = clamp(E.pos / Math.max(1, S.totalCost), 0, 1) * max;
+  } else {
+    const unit = S.units[currentUnitIndex()];
+    const el = unit && S.words[unit.wordFrom] && S.words[unit.wordFrom].el;
+    if (!el) return;
+    E.scrollTarget = offsetTopIn(el, vp) - (vp.clientHeight / 2) + (el.offsetHeight / 2);
+    E.scrollTarget = clamp(E.scrollTarget, 0, Math.max(0, vp.scrollHeight - vp.clientHeight));
+  }
+  if (immediate || reducedMotion()) vp.scrollTop = E.scrollTarget;
+}
+/** Frame-by-frame easing towards the scroll target (kept cheap for 800 WPM). */
+function stepScroll() {
+  const vp = $("#readerViewport");
+  const d = E.scrollTarget - vp.scrollTop;
+  if (Math.abs(d) < 0.6) { vp.scrollTop = E.scrollTarget; return; }
+  vp.scrollTop += d * (mode() === "scroll" ? 0.5 : 0.22);
+}
+
+/* ------------------------------------------------------------- Progress UI */
+function updateProgress() {
+  const total = S.totalCost;
+  const pos = clamp(E.pos, 0, total);
+  const pct = total ? (pos / total) * 100 : 0;
+  $("#progFill").style.width = pct.toFixed(2) + "%";
+  $("#progBar").setAttribute("aria-valuenow", Math.round(pct));
+  const estTotal = estimatedSeconds();
+  const remain = total ? ((total - pos) / total) * estTotal : 0;
+  $("#tElapsed").textContent = "Elapsed " + fmtTime(E.totalElapsed / 1000);
+  $("#tRemain").textContent  = "Left " + fmtTime(remain);
+  $("#tTotal").textContent   = "Total " + fmtTime(estTotal);
+  $("#tPct").textContent     = Math.round(pct) + "%";
+  $("#sProg").textContent    = Math.round(pct) + "%";
+  $("#sEst").textContent     = fmtTime(estTotal);
+}
+
+/** Refresh the practice dashboard numbers. */
+function refreshStats() {
+  const band = levelFor(wpm());
+  const CHUNK_LABEL = { word: "Words to drill", phrase: "Thought groups", sentence: "Sentences", scroll: "Sentences" };
+  $("#sSentLabel").textContent = CHUNK_LABEL[mode()] || "Chunks";
+  $("#sWords").textContent = S.totalWords;
+  $("#sSent").textContent = S.units.length || S.sentences.length;
+  $("#sWpm").textContent = wpm();
+  $("#sLevel").textContent = band.level;
+  const est = estimatedSeconds();
+  STATS.lastEstimate = est;
+  $("#sEst").textContent = fmtTime(est);
+  const ps = pauseSeconds();
+  const pct = est > 0 ? Math.round((ps / est) * 100) : 0;
+  $("#sPause").textContent = ps > 0.5 ? fmtTime(ps) + " (" + pct + "%)" : "off";
+
+  // Explain gross pace vs articulation so the teacher can see what the number means
+  if (!S.totalWords) {
+    $("#paceInfo").textContent = "Load a script to see the pacing breakdown.";
+  } else if (!naturalPacingOn()) {
+    $("#paceInfo").innerHTML = "Even pacing: every word takes <b>" +
+      (60000 / wpm()).toFixed(0) + " ms</b>. Total <b>" + fmtTime(est) + "</b>.";
+  } else {
+    $("#paceInfo").innerHTML =
+      "<b>" + wpm() + " WPM</b> overall = words spoken at <b>" + articulationWpm() +
+      " WPM</b> with <b>" + pct + "%</b> of the time (" + fmtTime(ps) +
+      ") spent breathing. Total <b>" + fmtTime(est) + "</b>.";
+  }
+  $("#sAttempts").textContent = STATS.attempts;
+  $("#sActual").textContent = STATS.lastTake ? fmtTime(STATS.lastTake) : "—";
+  $("#sPrev").textContent = STATS.prevTake ? fmtTime(STATS.prevTake) : "—";
+  if (STATS.lastTake && S.totalWords) {
+    $("#sDiff").textContent = fmtDiff(STATS.lastTake - est);
+    // Real pace is measured against words spoken over the whole take, so it is
+    // directly comparable with the CEFR target above.
+    const real = Math.round(S.totalWords / (STATS.lastTake / 60));
+    $("#sRealWpm").textContent = real + " · " + levelFor(real).level;
+  } else {
+    $("#sDiff").textContent = "—";
+    $("#sRealWpm").textContent = "—";
+  }
+}
+$("#btnResetStats").addEventListener("click", function () {
+  STATS.attempts = 0; STATS.lastTake = 0; STATS.prevTake = 0;
+  refreshStats();
+  toast("info", "Statistics reset", "Session counters are back to zero.");
+});
+
+/* ------------------------------------------------------------ Playback loop */
+function tick(ts) {
+  if (!E.playing) return;
+  if (!E.lastTs) E.lastTs = ts;
+  let dt = ts - E.lastTs;
+  E.lastTs = ts;
+  if (dt < 0) dt = 0;
+  if (dt > 250) dt = 250;                        // tab was in the background
+  E.totalElapsed += dt;
+  E.pos += (dt / 60000) * wpm() * paceFactor();
+
+  if (E.pos >= S.totalCost) {
+    E.pos = S.totalCost;
+    finishPlayback();
+    return;
+  }
+  paintHighlights(false);
+
+  // Amber "hold" colour while the speaker would be breathing.
+  const breathing = inPauseNow();
+  if (breathing !== E.inPause) {
+    E.inPause = breathing;
+    $("#readerViewport").classList.toggle("breath", breathing);
+  }
+
+  scrollToUnit(false);
+  stepScroll();
+  updateProgress();
+  E.raf = requestAnimationFrame(tick);
+}
+
+function setPlayButton(playing) {
+  const b = $("#btnPlay");
+  b.innerHTML = playing ? '&#10073;&#10073; Pause <span class="k">Space</span>'
+                        : '&#9654; Start <span class="k">Space</span>';
+  b.setAttribute("aria-label", playing ? "Pause reading" : "Start reading");
+}
+
+/** Begin (or resume) playback, honouring the countdown setting. */
+function startPlayback(skipCountdown) {
+  if (!hasScript()) {
+    toast("warn", "No script loaded", "Import or paste a script, then press “Load into reader”.");
+    return;
+  }
+  if (E.playing || E.counting) return;
+  if (E.pos >= S.totalCost) { E.pos = 0; E.totalElapsed = 0; E.lastPaintIdx = -1; paintHighlights(true); }
+  const secs = parseInt($("#countdownSel").value, 10) || 0;
+  if (secs > 0 && !skipCountdown && E.pos === 0) {
+    runCountdown(secs, function () { reallyStart(); });
+  } else {
+    reallyStart();
+  }
+}
+function reallyStart() {
+  E.playing = true;
+  E.lastTs = 0;
+  setPlayButton(true);
+  cue("go");
+  if ($("#musicAutoStart").checked && MUS.loaded && $("#musicEl").paused) musicPlay();
+  scrollToUnit(false);
+  E.raf = requestAnimationFrame(tick);
+}
+function pausePlayback() {
+  if (!E.playing) return;
+  E.playing = false;
+  cancelAnimationFrame(E.raf);
+  setPlayButton(false);
+  cue("pause");
+}
+function togglePlay() { E.playing ? pausePlayback() : startPlayback(false); }
+
+/** Stop and rewind. silent=true suppresses the end cue (used when reloading). */
+function stopPlayback(silent) {
+  E.playing = false;
+  cancelAnimationFrame(E.raf);
+  E.pos = 0; E.totalElapsed = 0; E.lastTs = 0; E.lastPaintIdx = -1;
+  E.inPause = false;
+  $("#readerViewport").classList.remove("breath");
+  setPlayButton(false);
+  if (hasScript()) { paintHighlights(true); scrollToUnit(true); }
+  updateProgress();
+  if (!silent) cue("pause");
+}
+function finishPlayback() {
+  E.playing = false;
+  cancelAnimationFrame(E.raf);
+  E.inPause = false;
+  $("#readerViewport").classList.remove("breath");
+  setPlayButton(false);
+  if (S.words.length) for (let k = 0; k < S.words.length; k++) setWordClass(k, "w done");
+  E.lastPaintIdx = S.units.length - 1;
+  updateProgress();
+  cue("end");
+  toast("ok", "End of script", "You read " + S.totalWords + " words in " + fmtTime(E.totalElapsed / 1000) + ".");
+  if (REC.state === "recording" || REC.state === "paused") {
+    toast("info", "Still recording", "Press Stop (or R) when you are ready to finish the take.");
+  }
+}
+
+/** Move the cursor to an absolute word index and repaint. */
+function seekToWord(wordIndex) {
+  if (!hasScript()) return;
+  E.pos = posForWord(wordIndex);
+  E.lastPaintIdx = -1;                          // force a clean repaint
+  E.inPause = false;
+  $("#readerViewport").classList.remove("breath");
+  paintHighlights(true);
+  scrollToUnit(true);
+  updateProgress();
+}
+function stepSentence(dir) {
+  if (!hasScript()) return;
+  const here = currentWordIndex();
+  const cur = S.words[here].sentIndex;
+  let target = cur + dir;
+  // going back while mid-sentence returns to the start of the current sentence first
+  if (dir < 0 && here > S.sentences[cur].wordFrom) target = cur;
+  target = clamp(target, 0, S.sentences.length - 1);
+  seekToWord(S.sentences[target].wordFrom);
+}
+
+/* ------------------------------------------------------------- Countdown */
+function runCountdown(secs, done) {
+  const box = $("#countdown"), num = $("#countdownNum"), cap = $("#countdownCaption");
+  E.counting = true;
+  box.classList.add("open");
+  cap.textContent = "Get ready…";
+  let n = secs;
+  const paint = function () {
+    num.textContent = n > 0 ? String(n) : "GO";
+    num.style.animation = "none";
+    void num.offsetWidth;                        // restart the pop animation
+    num.style.animation = "";
+    cue(n > 0 ? "tick" : "go");
+  };
+  paint();
+  const iv = setInterval(function () {
+    n--;
+    if (n < 0) {
+      clearInterval(iv);
+      box.classList.remove("open");
+      E.counting = false;
+      done();
+      return;
+    }
+    paint();
+    if (n === 0) cap.textContent = "Read!";
+  }, 1000);
+  // Esc cancels the countdown
+  const esc = function (ev) {
+    if (ev.key === "Escape") {
+      clearInterval(iv); box.classList.remove("open"); E.counting = false;
+      document.removeEventListener("keydown", esc);
+    }
+  };
+  document.addEventListener("keydown", esc);
+}
+
+/* ------------------------------------------------------- Transport wiring */
+$("#btnPlay").addEventListener("click", guard(togglePlay, "Play"));
+$("#btnStop").addEventListener("click", guard(function () { stopPlayback(false); }, "Stop"));
+$("#btnRestart").addEventListener("click", guard(function () {
+  stopPlayback(true); startPlayback(false);
+}, "Restart"));
+$("#btnPrev").addEventListener("click", guard(function () { stepSentence(-1); }, "Previous"));
+$("#btnNext").addEventListener("click", guard(function () { stepSentence(1); }, "Next"));
+$("#btnTop").addEventListener("click", guard(function () { seekToWord(0); E.totalElapsed = 0; updateProgress(); }, "Top"));
+$("#paraJump").addEventListener("change", guard(function (e) {
+  const i = parseInt(e.target.value, 10);
+  if (isNaN(i) || !S.paragraphs[i]) return;
+  seekToWord(S.sentences[S.paragraphs[i].sentFrom].wordFrom);
+  e.target.value = "";
+}, "Jump"));
+
+/* Click any word to set the starting position. */
+$("#scriptDisplay").addEventListener("click", guard(function (e) {
+  const t = e.target.closest ? e.target.closest(".w") : null;
+  if (!t) return;
+  const k = parseInt(t.getAttribute("data-w"), 10);
+  if (isNaN(k)) return;
+  seekToWord(k);
+  toast("info", "Start position set", '"' + S.words[k].text + '" is now the next word to read.', 2200);
+}, "Set position"));
+
+/* --------------------------------------------------------- Speed controls */
+/* CEFR speaking-pace presets. The WPM values reflect the rate a learner at each
+   level can realistically produce out loud with clear articulation — native
+   conversational English sits at roughly 140–160 WPM. */
+const PRESETS = [
+  [ 80, "A1",  "Very slow"],   [100, "A2",  "Slow & clear"],
+  [120, "B1",  "Steady"],      [140, "B1+", "Conversational"],
+  [160, "B2",  "Natural"],     [180, "B2+", "Confident"],
+  [210, "C1",  "Fluent"],      [240, "C1+", "Rapid native"]
+];
+(function buildPresets() {
+  const grid = $("#presetGrid");
+  PRESETS.forEach(function (p) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "preset";
+    b.setAttribute("data-wpm", String(p[0]));
+    b.setAttribute("aria-pressed", "false");
+    b.setAttribute("aria-label", p[1] + ", " + p[0] + " words per minute, " + p[2]);
+    b.innerHTML = '<span class="lvl">' + p[1] + '</span>' +
+                  '<span class="v">' + p[0] + ' wpm</span>' +
+                  '<span class="l">' + p[2] + '</span>';
+    b.addEventListener("click", function () { setWpm(p[0]); });
+    grid.appendChild(b);
+  });
+})();
+
+/** Single source of truth for the speaking pace. */
+function setWpm(v, from) {
+  const val = clamp(Math.round(v) || WPM_DEFAULT, WPM_MIN, WPM_MAX);
+  if (from !== "range")  $("#wpmRange").value = val;
+  if (from !== "number") $("#wpmNumber").value = val;
+  $("#wpmBig").textContent = val;
+  $("#wpmRange").setAttribute("aria-valuenow", val);
+  const band = levelFor(val);
+  $("#lvlBadge").innerHTML = band.level + ' <span class="cap">' + band.cap + "</span>";
+  $$("#presetGrid .preset").forEach(function (b) {
+    b.setAttribute("aria-pressed", String(parseInt(b.getAttribute("data-wpm"), 10) === val));
+  });
+  refreshStats(); updateProgress();
+  const prefs = loadPrefs(); prefs.wpm = val; savePrefs(prefs);
+}
+$("#wpmRange").addEventListener("input", function (e) { setWpm(+e.target.value, "range"); });
+$("#wpmNumber").addEventListener("input", function (e) {
+  const raw = parseInt(e.target.value, 10);
+  if (isNaN(raw)) return;
+  setWpm(raw, "number");
+});
+$("#wpmNumber").addEventListener("blur", function (e) { setWpm(parseInt(e.target.value, 10) || WPM_DEFAULT); });
+$("#btnWpmUp").addEventListener("click", function () { setWpm(wpm() + WPM_STEP); });
+$("#btnWpmDown").addEventListener("click", function () { setWpm(wpm() - WPM_STEP); });
+
+/* Changing the chunking mode keeps the learner on the same word, and re-renders
+   so the breath marks match the new thought-group boundaries. */
+$("#highlightMode").addEventListener("change", guard(function () {
+  const keepWord = hasScript() ? currentWordIndex() : 0;
+  buildUnits();
+  renderScript();
+  E.lastPaintIdx = -1; E.lastSentIdx = -1;
+  seekToWord(keepWord);
+  refreshStats();
+  const prefs = loadPrefs(); prefs.mode = $("#highlightMode").value; savePrefs(prefs);
+}, "Chunking mode"));
+
+/* ------------------------------------------------- Natural pacing controls */
+/** Re-time the script after any change to the pause settings, without losing
+    the learner's place and without interrupting playback. */
+function refreshPacing(rerender) {
+  if (!hasScript()) { refreshStats(); updateProgress(); return; }
+  const keepWord = currentWordIndex();
+  buildTimeline();
+  if (rerender) { renderScript(); E.lastPaintIdx = -1; E.lastSentIdx = -1; }
+  E.pos = posForWord(keepWord);
+  paintHighlights(true);
+  refreshStats(); updateProgress();
+}
+$("#naturalPacing").addEventListener("change", guard(function () {
+  const on = $("#naturalPacing").checked;
+  $("#pauseStrength").disabled = !on;
+  refreshPacing(true);
+  toast("info", on ? "Natural pacing on" : "Even pacing on",
+    on ? "The highlight will now hold at punctuation the way a speaker breathes."
+       : "Every word now takes exactly the same time — useful for metronome drilling.", 3200);
+  const prefs = loadPrefs(); prefs.natural = on; savePrefs(prefs);
+}, "Natural pacing"));
+$("#pauseStrength").addEventListener("input", guard(function () {
+  $("#pauseStrengthVal").textContent = $("#pauseStrength").value + "%";
+  refreshPacing(true);
+  const prefs = loadPrefs(); prefs.pause = +$("#pauseStrength").value; savePrefs(prefs);
+}, "Pause length"));
+$("#showBreathMarks").addEventListener("change", guard(function () {
+  refreshPacing(true);
+  const prefs = loadPrefs(); prefs.marks = $("#showBreathMarks").checked; savePrefs(prefs);
+}, "Breath marks"));
+
+/* =========================================================================
+   E. BACKGROUND MUSIC ENGINE
+   Uses a plain <audio> element (widest format support) plus a small
+   JavaScript volume ramp for fade-in / fade-out.
+   ========================================================================= */
+const MUS = { file: null, url: "", loaded: false, fadeRaf: 0, targetVol: 0.35, muted: false };
+const musicEl = $("#musicEl");
+
+function musicUserVol() { return clamp((+$("#musicVol").value || 0) / 100, 0, 1); }
+function fadeSeconds() { return $("#fadeEnabled").checked ? (+$("#fadeDur").value || 0) : 0; }
+
+/** Animate element volume towards `to` over `secs`; then run `after`. */
+function rampVolume(to, secs, after) {
+  cancelAnimationFrame(MUS.fadeRaf);
+  const from = musicEl.volume;
+  const dur = Math.max(0, secs) * 1000;
+  if (dur < 30) { musicEl.volume = clamp(to, 0, 1); if (after) after(); return; }
+  const t0 = performance.now();
+  const step = function (now) {
+    const k = clamp((now - t0) / dur, 0, 1);
+    musicEl.volume = clamp(from + (to - from) * k, 0, 1);
+    if (k < 1) MUS.fadeRaf = requestAnimationFrame(step);
+    else if (after) after();
+  };
+  MUS.fadeRaf = requestAnimationFrame(step);
+}
+
+function loadMusic(file) {
+  if (!file) return;
+  if (file.size > MAX_AUDIO_BYTES) {
+    toast("err", "Audio file too large", bytesLabel(file.size) + " exceeds the " +
+      bytesLabel(MAX_AUDIO_BYTES) + " limit. Try a shorter or more compressed track.");
+    return;
+  }
+  if (!/^audio\//.test(file.type) && !/\.(mp3|wav|m4a|ogg|aac|flac|opus|weba)$/i.test(file.name)) {
+    toast("err", "Unsupported audio file", "Choose an MP3, WAV, M4A or OGG file.");
+    return;
+  }
+  removeMusic(true);
+  MUS.file = file;
+  MUS.url = URL.createObjectURL(file);
+  musicEl.src = MUS.url;
+  musicEl.load();
+  MUS.loaded = true;
+  $("#musicName").textContent = file.name + "  -  " + bytesLabel(file.size);
+  $("#musicPill").classList.add("has");
+  ["#btnMusicPlay", "#btnMusicRestart", "#btnMusicStop", "#btnMusicMute", "#btnMusicLoop",
+   "#musicSeek", "#btnRemoveMusic"].forEach(function (s) { $(s).disabled = false; });
+  musicEl.volume = musicUserVol();
+  toast("ok", "Music loaded", file.name);
+}
+function removeMusic(quiet) {
+  try { musicEl.pause(); } catch (e) {}
+  if (MUS.url) URL.revokeObjectURL(MUS.url);
+  MUS.file = null; MUS.url = ""; MUS.loaded = false;
+  musicEl.removeAttribute("src"); musicEl.load();
+  $("#musicName").textContent = "No music loaded";
+  $("#musicDur").textContent = "--:--";
+  $("#musicTime").textContent = "0:00 / 0:00";
+  $("#musicSeek").value = 0;
+  $("#musicPill").classList.remove("has");
+  ["#btnMusicPlay", "#btnMusicRestart", "#btnMusicStop", "#btnMusicMute", "#btnMusicLoop",
+   "#musicSeek", "#btnRemoveMusic"].forEach(function (s) { $(s).disabled = true; });
+  setMusicPlayLabel(false);
+  if (!quiet) toast("info", "Music removed", "The background track was cleared.");
+}
+function setMusicPlayLabel(playing) {
+  $("#btnMusicPlay").innerHTML = playing ? "&#10073;&#10073; Pause" : "&#9654; Play";
+  $("#btnMusicPlay").setAttribute("aria-label", playing ? "Pause background music" : "Play background music");
+}
+function musicPlay() {
+  if (!MUS.loaded) return;
+  const target = MUS.muted ? 0 : musicUserVol();
+  musicEl.volume = fadeSeconds() > 0 ? 0 : target;
+  const p = musicEl.play();
+  if (p && p.catch) {
+    p.catch(function (err) {
+      toast("err", "Music cannot play", "The browser refused to play this file. " +
+        "It may be an unsupported codec. (" + (err && err.name ? err.name : "error") + ")");
+    });
+  }
+  rampVolume(target, fadeSeconds());
+  setMusicPlayLabel(true);
+}
+function musicPause(withFade) {
+  if (!MUS.loaded) return;
+  if (withFade && fadeSeconds() > 0) rampVolume(0, fadeSeconds(), function () { musicEl.pause(); });
+  else musicEl.pause();
+  setMusicPlayLabel(false);
+}
+$("#btnPickMusic").addEventListener("click", function () { $("#fileMusic").click(); });
+$("#fileMusic").addEventListener("change", guard(function (e) {
+  if (e.target.files && e.target.files[0]) loadMusic(e.target.files[0]);
+  e.target.value = "";
+}, "Music import"));
+$("#btnRemoveMusic").addEventListener("click", guard(function () { removeMusic(false); }, "Remove music"));
+$("#btnMusicPlay").addEventListener("click", guard(function () {
+  musicEl.paused ? musicPlay() : musicPause(false);
+}, "Music play"));
+$("#btnMusicRestart").addEventListener("click", guard(function () {
+  musicEl.currentTime = 0; musicPlay();
+}, "Music restart"));
+$("#btnMusicStop").addEventListener("click", guard(function () {
+  musicPause(true);
+  setTimeout(function () { try { musicEl.currentTime = 0; } catch (e) {} }, fadeSeconds() * 1000 + 40);
+}, "Music stop"));
+$("#btnMusicMute").addEventListener("click", guard(function () {
+  MUS.muted = !MUS.muted;
+  musicEl.muted = MUS.muted;
+  $("#btnMusicMute").setAttribute("aria-pressed", String(MUS.muted));
+  $("#btnMusicMute").innerHTML = MUS.muted ? "&#128263;" : "&#128266;";
+}, "Mute"));
+$("#btnMusicLoop").addEventListener("click", guard(function () {
+  musicEl.loop = !musicEl.loop;
+  $("#btnMusicLoop").setAttribute("aria-pressed", String(musicEl.loop));
+  $("#btnMusicLoop").style.background = musicEl.loop ? "var(--brand)" : "";
+  $("#btnMusicLoop").style.color = musicEl.loop ? "#fff" : "";
+}, "Loop"));
+$("#musicVol").addEventListener("input", function () {
+  $("#musicVolVal").textContent = $("#musicVol").value + "%";
+  if (!MUS.muted) musicEl.volume = musicUserVol();
+});
+$("#fadeDur").addEventListener("input", function () {
+  $("#fadeDurVal").textContent = (+$("#fadeDur").value).toFixed(1) + " s";
+});
+$("#musicSeek").addEventListener("input", function () {
+  if (!MUS.loaded || !isFinite(musicEl.duration)) return;
+  musicEl.currentTime = (+$("#musicSeek").value / 1000) * musicEl.duration;
+});
+musicEl.addEventListener("loadedmetadata", function () {
+  $("#musicDur").textContent = fmtTime(musicEl.duration);
+});
+musicEl.addEventListener("timeupdate", function () {
+  if (!isFinite(musicEl.duration)) return;
+  $("#musicTime").textContent = fmtTime(musicEl.currentTime) + " / " + fmtTime(musicEl.duration);
+  if (document.activeElement !== $("#musicSeek")) {
+    $("#musicSeek").value = String(Math.round((musicEl.currentTime / musicEl.duration) * 1000));
+  }
+});
+musicEl.addEventListener("ended", function () { setMusicPlayLabel(false); });
+musicEl.addEventListener("error", function () {
+  if (!MUS.loaded) return;
+  toast("err", "Audio file cannot be played", "This browser cannot decode the selected track. " +
+    "Try converting it to MP3 or WAV.");
+});
+
+/* =========================================================================
+   F. VOICE RECORDER
+   MediaRecorder captures the microphone; a WebAudio AnalyserNode drives the
+   level meter and waveform. Recording and teleprompter playback are fully
+   independent, so the user can read while recording.
+   ========================================================================= */
+const REC = {
+  state: "idle",            // idle | recording | paused | stopped
+  stream: null, mr: null, chunks: [], mime: "",
+  blob: null, url: "",
+  startedAt: 0, accumulated: 0, timer: 0,
+  ac: null, analyser: null, srcNode: null, data: null, drawRaf: 0
+};
+
+function recSupported() {
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+}
+/** Choose the best container/codec this browser actually supports. */
+function pickMime() {
+  const candidates = [
+    "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus",
+    "audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/mpeg"
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported &&
+        MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
+  }
+  return "";
+}
+function mimeLabel(m) {
+  if (!m) return "browser default";
+  if (m.indexOf("webm") >= 0) return "WebM/Opus";
+  if (m.indexOf("ogg") >= 0) return "OGG/Opus";
+  if (m.indexOf("mp4") >= 0) return "MP4/AAC";
+  if (m.indexOf("mpeg") >= 0) return "MP3";
+  return m;
+}
+function extForMime(m) {
+  if (!m) return "webm";
+  if (m.indexOf("webm") >= 0) return "webm";
+  if (m.indexOf("ogg") >= 0) return "ogg";
+  if (m.indexOf("mp4") >= 0) return "m4a";
+  if (m.indexOf("mpeg") >= 0) return "mp3";
+  return "audio";
+}
+
+function setRecUI(state) {
+  REC.state = state;
+  const dot = $("#recDot"), st = $("#recStatus");
+  dot.className = "rec-dot" + (state === "recording" ? " live" : state === "paused" ? " paused" : "");
+  const labels = {
+    idle: "Idle — microphone not started",
+    recording: "Recording in progress",
+    paused: "Recording paused",
+    stopped: "Take ready — review or export below"
+  };
+  st.textContent = labels[state] || state;
+  $("#btnRecStart").disabled = (state === "recording" || state === "paused");
+  $("#btnRecPause").disabled = !(state === "recording" || state === "paused");
+  $("#btnRecStop").disabled  = !(state === "recording" || state === "paused");
+  $("#btnRecCancel").disabled = !(state === "recording" || state === "paused");
+  $("#btnRecRedo").disabled = (state === "recording" || state === "paused" || !REC.blob);
+  $("#btnRecPause").innerHTML = state === "paused" ? "&#9654; Resume" : "&#10073;&#10073; Pause";
+  $("#btnRecTransport").innerHTML = (state === "recording" || state === "paused")
+    ? '&#9632; Stop rec <span class="k">R</span>' : '&#11044; Record <span class="k">R</span>';
+  document.body.classList.toggle("recording", state === "recording" || state === "paused");
+}
+
+function recElapsedSec() {
+  const live = (REC.state === "recording") ? (performance.now() - REC.startedAt) : 0;
+  return (REC.accumulated + live) / 1000;
+}
+function startRecTimer() {
+  clearInterval(REC.timer);
+  REC.timer = setInterval(function () {
+    const t = recElapsedSec();
+    $("#recTime").textContent = fmtTime(t);
+    $("#recFloatTime").textContent = fmtTime(t);
+  }, 200);
+}
+
+/* ---------------------------------------------------- Level meter & wave */
+function startVisualiser(stream) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    REC.ac = REC.ac || new AC();
+    if (REC.ac.state === "suspended") REC.ac.resume();
+    REC.srcNode = REC.ac.createMediaStreamSource(stream);
+    REC.analyser = REC.ac.createAnalyser();
+    REC.analyser.fftSize = 1024;
+    REC.analyser.smoothingTimeConstant = 0.75;
+    REC.data = new Uint8Array(REC.analyser.fftSize);
+    REC.srcNode.connect(REC.analyser);           // analyser only - never to destination (no feedback)
+    drawWave();
+    $("#levelHint").textContent = "Microphone active. Speak at a comfortable distance — aim for the green/amber zone.";
+  } catch (e) {
+    console.warn("visualiser unavailable", e);
+  }
+}
+function stopVisualiser() {
+  cancelAnimationFrame(REC.drawRaf);
+  try { if (REC.srcNode) REC.srcNode.disconnect(); } catch (e) {}
+  REC.srcNode = null; REC.analyser = null;
+  $("#levelFill").style.width = "0%";
+  const c = $("#waveCanvas"), ctx = c.getContext("2d");
+  if (ctx) ctx.clearRect(0, 0, c.width, c.height);
+}
+function drawWave() {
+  const c = $("#waveCanvas");
+  const ctx = c.getContext("2d");
+  if (!ctx || !REC.analyser) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  REC.analyser.getByteTimeDomainData(REC.data);
+
+  const css = getComputedStyle(document.documentElement);
+  const line = (REC.state === "recording" ? css.getPropertyValue("--danger") : css.getPropertyValue("--brand")).trim();
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = line || "#4f46e5";
+  ctx.beginPath();
+  const n = REC.data.length, step = w / n;
+  let peak = 0, sum = 0;
+  for (let i = 0; i < n; i++) {
+    const v = (REC.data[i] - 128) / 128;
+    sum += v * v;
+    if (Math.abs(v) > peak) peak = Math.abs(v);
+    const y = h / 2 + v * (h / 2 - 4);
+    i === 0 ? ctx.moveTo(0, y) : ctx.lineTo(i * step, y);
+  }
+  ctx.stroke();
+  // centre line
+  ctx.strokeStyle = (css.getPropertyValue("--border-2") || "#ccc").trim();
+  ctx.lineWidth = 1; ctx.globalAlpha = 0.6;
+  ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  const rms = Math.sqrt(sum / n);
+  $("#levelFill").style.width = clamp(rms * 220, 0, 100).toFixed(1) + "%";
+  REC.drawRaf = requestAnimationFrame(drawWave);
+}
+
+/* ------------------------------------------------------- Device selection */
+async function refreshMics() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const sel = $("#micSelect"), keep = sel.value;
+    sel.innerHTML = '<option value="">Default microphone</option>';
+    devices.filter(function (d) { return d.kind === "audioinput"; }).forEach(function (d, i) {
+      const o = document.createElement("option");
+      o.value = d.deviceId;
+      o.textContent = d.label || ("Microphone " + (i + 1));
+      sel.appendChild(o);
+    });
+    if (keep) sel.value = keep;
+  } catch (e) { /* enumeration is optional */ }
+}
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener("devicechange", refreshMics);
+}
+
+/* ------------------------------------------------------------- Recording */
+async function startRecording() {
+  if (!recSupported()) {
+    toast("err", "Recording not supported", "This browser does not support microphone recording. " +
+      "Please use a recent version of Chrome, Edge, Firefox or Safari, and open the page over https:// or from a local file.");
+    return;
+  }
+  if (REC.state === "recording" || REC.state === "paused") return;
+  try {
+    const constraints = {
+      audio: {
+        echoCancellation: $("#optEchoCancel").checked,
+        noiseSuppression: $("#optNoiseSup").checked,
+        autoGainControl: $("#optAutoGain").checked
+      }
+    };
+    const dev = $("#micSelect").value;
+    if (dev) constraints.audio.deviceId = { exact: dev };
+    REC.stream = await navigator.mediaDevices.getUserMedia(constraints);
+  } catch (err) {
+    const n = err && err.name ? err.name : "";
+    let msg = "The microphone could not be started.";
+    if (n === "NotAllowedError" || n === "SecurityError") {
+      msg = "Microphone permission was denied. Allow microphone access in your browser's address-bar icon or site settings, then try again.";
+    } else if (n === "NotFoundError" || n === "DevicesNotFoundError") {
+      msg = "No microphone was found. Connect a microphone or headset and press Start recording again.";
+    } else if (n === "NotReadableError") {
+      msg = "The microphone is already in use by another application. Close it and try again.";
+    } else if (n === "OverconstrainedError") {
+      msg = "The selected microphone is unavailable. Choose a different device from the list.";
+    }
+    toast("err", "Microphone unavailable", msg);
+    $("#recStatus").textContent = "Microphone unavailable";
+    return;
+  }
+
+  await refreshMics();
+  REC.mime = pickMime();
+  try {
+    REC.mr = REC.mime ? new MediaRecorder(REC.stream, { mimeType: REC.mime, audioBitsPerSecond: 128000 })
+                      : new MediaRecorder(REC.stream);
+  } catch (e) {
+    try { REC.mr = new MediaRecorder(REC.stream); REC.mime = REC.mr.mimeType || ""; }
+    catch (e2) {
+      toast("err", "Recorder unavailable", "MediaRecorder could not be initialised in this browser.");
+      stopStream(); return;
+    }
+  }
+  REC.chunks = [];
+  REC.accumulated = 0;
+  REC.startedAt = performance.now();
+
+  REC.mr.ondataavailable = function (e) { if (e.data && e.data.size > 0) REC.chunks.push(e.data); };
+  REC.mr.onerror = function (e) {
+    toast("err", "Recording error", "The recorder stopped unexpectedly. Any audio captured so far has been kept.");
+    finalizeRecording();
+  };
+  REC.mr.onstop = function () { finalizeRecording(); };
+
+  try { REC.mr.start(250); } catch (e) {
+    toast("err", "Recording failed to start", e.message || "MediaRecorder rejected the start request.");
+    stopStream(); return;
+  }
+
+  setRecUI("recording");
+  startRecTimer();
+  startVisualiser(REC.stream);
+  $("#recSupportBadge").innerHTML = '<span class="badge ok">Recording as ' + mimeLabel(REC.mime) + "</span>";
+  toast("ok", "Recording started", "Captured as " + mimeLabel(REC.mime) + ". Nothing leaves your device.");
+
+  if ($("#optRecAutoRead").checked && hasScript() && !E.playing) {
+    stopPlayback(true);
+    startPlayback(false);
+  }
+}
+
+function pauseResumeRecording() {
+  if (!REC.mr) return;
+  if (REC.state === "recording") {
+    try { REC.mr.pause(); } catch (e) { toast("warn", "Pause unsupported", "This browser cannot pause a recording; use Stop instead."); return; }
+    REC.accumulated += performance.now() - REC.startedAt;
+    setRecUI("paused");
+    if (E.playing) pausePlayback();
+  } else if (REC.state === "paused") {
+    try { REC.mr.resume(); } catch (e) { return; }
+    REC.startedAt = performance.now();
+    setRecUI("recording");
+  }
+}
+function stopRecording() {
+  if (!REC.mr) return;
+  if (REC.state === "recording") REC.accumulated += performance.now() - REC.startedAt;
+  try { REC.mr.stop(); } catch (e) { finalizeRecording(); }
+  if (E.playing) pausePlayback();
+}
+function cancelRecording() {
+  if (!REC.mr) return;
+  REC.cancelled = true;
+  try { REC.mr.stop(); } catch (e) {}
+  clearInterval(REC.timer);
+  toast("info", "Recording cancelled", "The take was discarded.");
+}
+function stopStream() {
+  if (REC.stream) { REC.stream.getTracks().forEach(function (t) { t.stop(); }); REC.stream = null; }
+  stopVisualiser();
+}
+
+/** Assemble the captured chunks into a playable Blob and update the UI. */
+function finalizeRecording() {
+  clearInterval(REC.timer);
+  const cancelled = REC.cancelled;
+  REC.cancelled = false;
+  const dur = REC.accumulated / 1000;
+  stopStream();
+
+  if (cancelled) {
+    REC.chunks = [];
+    setRecUI("idle");
+    $("#recTime").textContent = "0:00";
+    return;
+  }
+  if (!REC.chunks.length) {
+    setRecUI("idle");
+    toast("err", "Recording contains no audio", "No audio data was captured. Check that the correct microphone " +
+      "is selected and that it is not muted, then try again.");
+    return;
+  }
+  const blob = new Blob(REC.chunks, { type: REC.mime || "audio/webm" });
+  REC.chunks = [];
+  if (blob.size < 1200 || dur < 0.35) {
+    setRecUI("idle");
+    toast("err", "Recording too short", "The take was under half a second and has been discarded.");
+    return;
+  }
+  if (REC.url) URL.revokeObjectURL(REC.url);
+  REC.blob = blob;
+  REC.url = URL.createObjectURL(blob);
+  $("#playbackEl").src = REC.url;
+  $("#takeName").textContent = ($("#scriptTitle").value.trim() || "Take") + " — " + mimeLabel(REC.mime);
+  $("#takeMeta").textContent = fmtTime(dur) + " · " + bytesLabel(blob.size);
+  $("#takePill").classList.add("has");
+  $("#btnExport").disabled = false;
+
+  STATS.prevTake = STATS.lastTake;
+  STATS.lastTake = dur;
+  STATS.attempts++;
+  refreshStats();
+  setRecUI("stopped");
+  updateExportHint();
+  toast("ok", "Take saved", "Duration " + fmtTime(dur) + ". Review it below, then export.");
+}
+
+$("#btnRecStart").addEventListener("click", guard(startRecording, "Start recording"));
+$("#btnRecPause").addEventListener("click", guard(pauseResumeRecording, "Pause recording"));
+$("#btnRecStop").addEventListener("click", guard(stopRecording, "Stop recording"));
+$("#btnRecCancel").addEventListener("click", guard(cancelRecording, "Cancel recording"));
+$("#btnRecRedo").addEventListener("click", guard(function () {
+  if (REC.blob && !confirm("Discard the current take and record again?")) return;
+  if (REC.url) URL.revokeObjectURL(REC.url);
+  REC.blob = null; REC.url = "";
+  $("#playbackEl").removeAttribute("src");
+  $("#takeName").textContent = "No recording yet";
+  $("#takeMeta").textContent = "—";
+  $("#takePill").classList.remove("has");
+  $("#btnExport").disabled = true;
+  $("#recTime").textContent = "0:00";
+  setRecUI("idle");
+  stopPlayback(true);
+  startRecording();
+}, "Re-record"));
+$("#btnRecTransport").addEventListener("click", guard(function () {
+  (REC.state === "recording" || REC.state === "paused") ? stopRecording() : startRecording();
+}, "Record"));
+$("#micSelect").addEventListener("change", function () {
+  if (REC.state === "recording" || REC.state === "paused") {
+    toast("info", "Applies to the next take", "Stop the current recording before switching microphone.");
+  }
+});
+
+/* =========================================================================
+   G. AUDIO EXPORT  (WAV encoder, MP3 via lamejs, offline voice+music mix)
+   All conversion happens on this device. Nothing is uploaded.
+   ========================================================================= */
+function lameReady() {
+  return typeof window.lamejs !== "undefined" && !window.__lameFailed &&
+         typeof window.lamejs.Mp3Encoder === "function";
+}
+
+/** Read a Blob/File into an ArrayBuffer. */
+function blobToArrayBuffer(blob) {
+  if (blob.arrayBuffer) return blob.arrayBuffer();
+  return new Promise(function (res, rej) {
+    const fr = new FileReader();
+    fr.onload = function () { res(fr.result); };
+    fr.onerror = function () { rej(new Error("The audio data could not be read.")); };
+    fr.readAsArrayBuffer(blob);
+  });
+}
+
+let decodeCtx = null;
+/** Decode any browser-supported audio Blob into an AudioBuffer. */
+async function decodeAudio(blob, what) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) throw new Error("This browser has no Web Audio support, so audio cannot be converted.");
+  decodeCtx = decodeCtx || new AC();
+  const ab = await blobToArrayBuffer(blob);
+  return new Promise(function (resolve, reject) {
+    const fail = function () {
+      reject(new Error("The " + (what || "audio") + " could not be decoded by this browser."));
+    };
+    try {
+      const p = decodeCtx.decodeAudioData(ab, resolve, fail);
+      if (p && p.then) p.then(resolve).catch(fail);
+    } catch (e) { fail(); }
+  });
+}
+
+/* ------------------------------------------------------------ WAV encoder */
+/** Encode an AudioBuffer as 16-bit PCM WAV (mono or stereo). */
+function encodeWAV(buffer) {
+  const numCh = Math.min(2, buffer.numberOfChannels);
+  const len = buffer.length;
+  const rate = buffer.sampleRate;
+  const chans = [];
+  for (let c = 0; c < numCh; c++) chans.push(buffer.getChannelData(c));
+
+  const bytesPerSample = 2;
+  const dataSize = len * numCh * bytesPerSample;
+  const ab = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(ab);
+  const wstr = function (off, s) { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+
+  wstr(0, "RIFF");                    view.setUint32(4, 36 + dataSize, true);
+  wstr(8, "WAVE");                    wstr(12, "fmt ");
+  view.setUint32(16, 16, true);       view.setUint16(20, 1, true);          // PCM
+  view.setUint16(22, numCh, true);    view.setUint32(24, rate, true);
+  view.setUint32(28, rate * numCh * bytesPerSample, true);
+  view.setUint16(32, numCh * bytesPerSample, true);
+  view.setUint16(34, 16, true);       wstr(36, "data");
+  view.setUint32(40, dataSize, true);
+
+  let off = 44;
+  for (let i = 0; i < len; i++) {
+    for (let c = 0; c < numCh; c++) {
+      let s = chans[c][i];
+      s = s < -1 ? -1 : s > 1 ? 1 : s;
+      view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      off += 2;
+    }
+  }
+  return new Blob([ab], { type: "audio/wav" });
+}
+
+/* ------------------------------------------------------------ MP3 encoder */
+function floatToInt16(f32) {
+  const out = new Int16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) {
+    let s = f32[i];
+    s = s < -1 ? -1 : s > 1 ? 1 : s;
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+  }
+  return out;
+}
+/**
+ * Encode an AudioBuffer to a real MP3 using the LAME-based lamejs encoder.
+ * Runs in slices so the interface stays responsive on long takes.
+ */
+async function encodeMP3(buffer, kbps, onProgress) {
+  if (!lameReady()) throw new Error("The MP3 encoder library is not available.");
+  const numCh = Math.min(2, buffer.numberOfChannels);
+  const rate = buffer.sampleRate;
+  const enc = new window.lamejs.Mp3Encoder(numCh, rate, kbps || 160);
+  const left = floatToInt16(buffer.getChannelData(0));
+  const right = numCh > 1 ? floatToInt16(buffer.getChannelData(1)) : null;
+
+  const BLOCK = 1152 * 16;
+  const parts = [];
+  for (let i = 0; i < left.length; i += BLOCK) {
+    const l = left.subarray(i, Math.min(i + BLOCK, left.length));
+    const r = right ? right.subarray(i, Math.min(i + BLOCK, right.length)) : null;
+    const buf = numCh > 1 ? enc.encodeBuffer(l, r) : enc.encodeBuffer(l);
+    if (buf && buf.length > 0) parts.push(new Uint8Array(buf));
+    if (onProgress) onProgress(Math.min(1, i / left.length));
+    if ((i / BLOCK) % 8 === 0) await new Promise(function (r2) { setTimeout(r2, 0); });   // yield to the UI
+  }
+  const tail = enc.flush();
+  if (tail && tail.length > 0) parts.push(new Uint8Array(tail));
+  const blob = new Blob(parts, { type: "audio/mpeg" });
+  if (blob.size < 500) throw new Error("The MP3 encoder produced an empty file.");
+  return blob;
+}
+
+/* ------------------------------------------------- Offline voice + music mix */
+/**
+ * Render voice and background music into a single stereo AudioBuffer.
+ * Supports music start offset, fade in/out, looping and a safety limiter
+ * so the spoken voice is never buried under the music.
+ */
+async function mixVoiceAndMusic(voiceBuf, musicBuf, opt) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OAC) throw new Error("This browser cannot render an offline audio mix.");
+  const rate = voiceBuf.sampleRate;
+  const dur = voiceBuf.duration;
+  const ctx = new OAC(2, Math.ceil(dur * rate), rate);
+
+  // --- voice chain
+  const vSrc = ctx.createBufferSource();
+  vSrc.buffer = voiceBuf;
+  const vGain = ctx.createGain();
+  vGain.gain.value = opt.voiceVol;
+  vSrc.connect(vGain);
+
+  // --- music chain
+  let mGain = null;
+  if (musicBuf && opt.musicVol > 0) {
+    const mSrc = ctx.createBufferSource();
+    mSrc.buffer = musicBuf;
+    mSrc.loop = !!opt.loop;
+    if (opt.loop) { mSrc.loopStart = 0; mSrc.loopEnd = musicBuf.duration; }
+    mGain = ctx.createGain();
+
+    const fi = clamp(opt.fadeIn, 0, Math.max(0, dur / 2));
+    const fo = clamp(opt.fadeOut, 0, Math.max(0, dur / 2));
+    const g = mGain.gain;
+    g.setValueAtTime(fi > 0 ? 0.0001 : opt.musicVol, 0);
+    if (fi > 0) g.linearRampToValueAtTime(opt.musicVol, fi);
+    if (fo > 0) {
+      g.setValueAtTime(opt.musicVol, Math.max(fi, dur - fo));
+      g.linearRampToValueAtTime(0.0001, dur);
+    }
+    mSrc.connect(mGain);
+    const offset = clamp(opt.musicStart, 0, Math.max(0, musicBuf.duration - 0.05));
+    mSrc.start(0, offset);
+    mSrc.stop(dur);
+  }
+
+  // --- master bus (optional safety limiter keeps the voice intelligible)
+  let master = ctx.destination;
+  if (opt.limiter) {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -6;
+    comp.knee.value = 12;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.006;
+    comp.release.value = 0.18;
+    comp.connect(ctx.destination);
+    master = comp;
+  }
+  vGain.connect(master);
+  if (mGain) mGain.connect(master);
+
+  vSrc.start(0);
+  return await ctx.startRendering();
+}
+
+/* --------------------------------------------------------------- Download */
+function download(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+}
+
+/* ------------------------------------------------------------- Export UI */
+let EXPORT_MODE = "voice";
+$$("#exportMode button").forEach(function (b) {
+  b.addEventListener("click", function () {
+    EXPORT_MODE = b.getAttribute("data-mode");
+    $$("#exportMode button").forEach(function (x) {
+      x.setAttribute("aria-pressed", String(x === b));
+    });
+    $("#mixAdv").open = (EXPORT_MODE === "mix");
+    updateExportHint();
+  });
+});
+$("#exportFormat").addEventListener("change", updateExportHint);
+$("#mixVoiceVol").addEventListener("input", function () { $("#mixVoiceVolVal").textContent = this.value + "%"; });
+$("#mixMusicVol").addEventListener("input", function () { $("#mixMusicVolVal").textContent = this.value + "%"; });
+
+function updateExportHint() {
+  const fmt = $("#exportFormat").value;
+  const bits = [];
+  if (!REC.blob) bits.push("Record a take first.");
+  if (EXPORT_MODE === "mix" && !MUS.loaded) bits.push("Load a background track to use the mixed export.");
+  if (fmt === "mp3") {
+    bits.push(lameReady()
+      ? "Your take was captured as " + mimeLabel(REC.mime || pickMime()) + " and will be converted to a real MP3 on this device."
+      : "The MP3 encoder could not be loaded, so VoxRead will export WAV instead — it will never label another format as .mp3.");
+  } else if (fmt === "wav") {
+    bits.push("WAV is uncompressed: perfect quality, larger file.");
+  } else {
+    bits.push("Downloads the untouched browser recording (" + mimeLabel(REC.mime || pickMime()) + "). Mixing is not available for this option.");
+  }
+  $("#exportHint").textContent = bits.join(" ");
+  $("#libMp3Badge").innerHTML = lameReady()
+    ? '<span class="badge ok">MP3 encoder ready</span>'
+    : '<span class="badge warn">MP3 encoder offline — WAV fallback</span>';
+}
+
+function defaultExportName() {
+  const base = safeName($("#scriptTitle").value.trim(), "voiceover");
+  return base + "_" + stamp();
+}
+
+async function doExport() {
+  if (!REC.blob) { toast("warn", "Nothing to export", "Record a take first."); return; }
+  const btn = $("#btnExport");
+  const fmt = $("#exportFormat").value;
+  const name = safeName($("#exportName").value.trim(), defaultExportName());
+  const wantMix = (EXPORT_MODE === "mix");
+
+  if (wantMix && !MUS.loaded) {
+    toast("warn", "No background music", "Load an audio file in the Background music panel, or switch to “Voice only”.");
+    return;
+  }
+
+  // Raw passthrough: no decoding, no conversion, honest extension.
+  if (fmt === "raw" && !wantMix) {
+    download(REC.blob, name + "." + extForMime(REC.mime));
+    toast("ok", "Downloaded", name + "." + extForMime(REC.mime) + " (" + mimeLabel(REC.mime) + ", unconverted).");
+    return;
+  }
+  if (fmt === "raw" && wantMix) {
+    toast("warn", "Format changed", "Mixing requires re-encoding, so WAV will be used instead of the raw format.");
+  }
+
+  btn.disabled = true;
+  const label = btn.innerHTML;
+  btn.innerHTML = '<span class="spin" aria-hidden="true"></span> Preparing…';
+  try {
+    const voiceBuf = await decodeAudio(REC.blob, "recording");
+    if (!voiceBuf || !voiceBuf.length) throw new Error("The recording contains no audio samples.");
+
+    let finalBuf = voiceBuf;
+    if (wantMix) {
+      btn.innerHTML = '<span class="spin" aria-hidden="true"></span> Mixing…';
+      const musicBuf = await decodeAudio(MUS.file, "background music");
+      finalBuf = await mixVoiceAndMusic(voiceBuf, musicBuf, {
+        voiceVol: clamp((+$("#mixVoiceVol").value || 100) / 100, 0, 1.5),
+        musicVol: clamp((+$("#mixMusicVol").value || 0) / 100, 0, 1),
+        musicStart: Math.max(0, +$("#mixMusicStart").value || 0),
+        fadeIn: Math.max(0, +$("#mixFadeIn").value || 0),
+        fadeOut: Math.max(0, +$("#mixFadeOut").value || 0),
+        loop: $("#mixLoop").checked,
+        limiter: $("#mixDuck").checked
+      });
+    }
+
+    let blob, ext, note;
+    const targetMp3 = (fmt === "mp3");
+    if (targetMp3 && lameReady()) {
+      btn.innerHTML = '<span class="spin" aria-hidden="true"></span> Encoding MP3…';
+      try {
+        blob = await encodeMP3(finalBuf, 160);
+        ext = "mp3"; note = "Real MP3, 160 kbps.";
+      } catch (mp3err) {
+        console.warn(mp3err);
+        blob = encodeWAV(finalBuf); ext = "wav";
+        note = "MP3 conversion failed (" + (mp3err.message || "encoder error") + ") — exported as WAV instead.";
+        toast("warn", "MP3 conversion failed", note);
+      }
+    } else if (targetMp3) {
+      blob = encodeWAV(finalBuf); ext = "wav";
+      note = "The MP3 encoder is unavailable, so this file is a genuine WAV — not a renamed MP3.";
+      toast("warn", "Exported as WAV", note);
+    } else {
+      blob = encodeWAV(finalBuf); ext = "wav"; note = "16-bit PCM WAV.";
+    }
+
+    download(blob, name + "." + ext);
+    toast("ok", "Export complete", name + "." + ext + " · " + bytesLabel(blob.size) + " · " + note);
+  } catch (err) {
+    toast("err", "Export failed", (err && err.message ? err.message : "The export was interrupted.") +
+      " You can still download the original recording using the “Original browser format” option.");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = label;
+  }
+}
+$("#btnExport").addEventListener("click", guard(doExport, "Export"));
+
+/* =========================================================================
+   H. PRESENTATION MODE, KEYBOARD SHORTCUTS, BOOT
+   ========================================================================= */
+
+/** Distraction-free / projection mode. `native` also requests browser fullscreen. */
+function setPresent(on, native) {
+  document.body.classList.toggle("present", !!on);
+  $("#btnFocus").setAttribute("aria-pressed", String(!!on && !native));
+  if (on) { scrollToUnit(true); }
+  if (native) {
+    const el = document.documentElement;
+    if (on && !document.fullscreenElement) {
+      const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) { try { req.call(el); } catch (e) { /* fullscreen may be blocked */ } }
+    } else if (!on && document.fullscreenElement) {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (ex) { try { ex.call(document); } catch (e) {} }
+    }
+  }
+  setTimeout(function () { scrollToUnit(true); }, 260);
+}
+function toggleFullscreen() {
+  setPresent(!document.body.classList.contains("present"), true);
+}
+function toggleFocus() {
+  const on = !document.body.classList.contains("present");
+  setPresent(on, false);
+  if (on) toast("info", "Focus mode", "Press D or Esc to return to the full dashboard.", 2600);
+}
+$("#btnFs").addEventListener("click", guard(toggleFullscreen, "Fullscreen"));
+$("#btnFsTop").addEventListener("click", guard(toggleFullscreen, "Fullscreen"));
+$("#btnFocus").addEventListener("click", guard(toggleFocus, "Focus mode"));
+document.addEventListener("fullscreenchange", function () {
+  if (!document.fullscreenElement && document.body.classList.contains("present")) {
+    // user left native fullscreen with F11/Esc -> leave presentation mode too
+    setPresent(false, false);
+  }
+});
+
+/* Reveal the floating control bar briefly whenever the pointer moves. */
+let barTimer = 0;
+document.addEventListener("mousemove", function () {
+  if (!document.body.classList.contains("present")) return;
+  document.body.classList.add("showbar");
+  clearTimeout(barTimer);
+  barTimer = setTimeout(function () { document.body.classList.remove("showbar"); }, 2200);
+});
+
+/* --------------------------------------------------------- Keyboard map */
+function isTyping(el) {
+  if (!el) return false;
+  const tag = (el.tagName || "").toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+}
+document.addEventListener("keydown", function (e) {
+  // Esc always closes overlays
+  if (e.key === "Escape") {
+    if ($$(".modal-backdrop.open").length) { closeModal(null); return; }
+    if (document.body.classList.contains("present")) { setPresent(false, true); return; }
+  }
+  if (isTyping(e.target)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  switch (e.key) {
+    case " ": case "Spacebar":
+      e.preventDefault(); togglePlay(); break;
+    case "r": case "R":
+      e.preventDefault();
+      (REC.state === "recording" || REC.state === "paused") ? stopRecording() : startRecording();
+      break;
+    case "ArrowLeft":  e.preventDefault(); stepSentence(-1); break;
+    case "ArrowRight": e.preventDefault(); stepSentence(1); break;
+    case "ArrowUp":    e.preventDefault(); setWpm(wpm() + WPM_STEP); break;
+    case "ArrowDown":  e.preventDefault(); setWpm(wpm() - WPM_STEP); break;
+    case "f": case "F": e.preventDefault(); toggleFullscreen(); break;
+    case "d": case "D": e.preventDefault(); toggleFocus(); break;
+    case "Home":       e.preventDefault(); seekToWord(0); break;
+    case "End":        e.preventDefault(); seekToWord(Math.max(0, S.totalWords - 1)); break;
+    case "?":          openModal("helpModal"); break;
+    default: break;
+  }
+}, false);
+
+/* Keep the active line centred when the window is resized. */
+let resizeTimer = 0;
+window.addEventListener("resize", function () {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(function () { scrollToUnit(true); }, 160);
+});
+
+/* Warn before leaving with an unsaved take or an active recording. */
+window.addEventListener("beforeunload", function (e) {
+  if (REC.state === "recording" || REC.state === "paused" || REC.blob) {
+    e.preventDefault();
+    e.returnValue = "";
+    return "";
+  }
+});
+
+/* ------------------------------------------------------------------ BOOT */
+(function boot() {
+  const prefs = loadPrefs();
+
+  // Theme: saved choice, otherwise follow the operating system.
+  const sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  setTheme(prefs.theme || (sysDark ? "dark" : "light"));
+
+  // Appearance
+  if (prefs.size) $("#fontSize").value = prefs.size;
+  if (prefs.lh)   $("#lineHeight").value = prefs.lh;
+  if (prefs.w)    $("#readWidth").value = prefs.w;
+  if (prefs.h)    $("#readerHeight").value = prefs.h;
+  if (prefs.font) $("#readFont").value = prefs.font;
+  if (prefs.mode) $("#highlightMode").value = prefs.mode;
+  applyAppearance();
+
+  // Natural speech pacing
+  if (typeof prefs.natural === "boolean") $("#naturalPacing").checked = prefs.natural;
+  if (typeof prefs.marks === "boolean") $("#showBreathMarks").checked = prefs.marks;
+  if (typeof prefs.pause === "number") $("#pauseStrength").value = prefs.pause;
+  $("#pauseStrengthVal").textContent = $("#pauseStrength").value + "%";
+  $("#pauseStrength").disabled = !$("#naturalPacing").checked;
+
+  setWpm(prefs.wpm || WPM_DEFAULT);
+  $("#musicVolVal").textContent = $("#musicVol").value + "%";
+  $("#fadeDurVal").textContent = (+$("#fadeDur").value).toFixed(1) + " s";
+  $("#mixVoiceVolVal").textContent = $("#mixVoiceVol").value + "%";
+  $("#mixMusicVolVal").textContent = $("#mixMusicVol").value + "%";
+  $("#exportName").placeholder = defaultExportName();
+  musicEl.volume = musicUserVol();
+
+  // Library availability badges
+  setTimeout(function () {
+    $("#libDocxBadge").innerHTML = mammothReady()
+      ? '<span class="badge ok">.docx ready</span>'
+      : '<span class="badge warn">.docx import offline</span>';
+    updateExportHint();
+    if (!mammothReady()) {
+      toast("warn", "Word import unavailable",
+        "The .docx helper library could not be loaded, so Word import is disabled in this session. " +
+        "Plain .txt files and pasted text work normally.", 9000);
+    }
+  }, 1200);
+
+  // Recording support
+  if (!recSupported()) {
+    $("#recSupportBadge").innerHTML = '<span class="badge err">Recording unsupported</span>';
+    $("#recStatus").textContent = "Recording is not supported in this browser";
+    ["#btnRecStart", "#btnRecTransport"].forEach(function (s) { $(s).disabled = true; });
+    $("#levelHint").textContent = "This browser does not expose a microphone API. Use a recent Chrome, Edge, Firefox or Safari.";
+  } else if (!window.isSecureContext && location.protocol !== "file:") {
+    $("#recSupportBadge").innerHTML = '<span class="badge warn">Needs https</span>';
+    $("#levelHint").textContent = "Microphone access requires an https:// address (or opening this file directly from your computer).";
+  } else {
+    $("#recSupportBadge").innerHTML = '<span class="badge">Records as ' + mimeLabel(pickMime()) + "</span>";
+  }
+
+  setRecUI("idle");
+  tokenize(""); buildUnits(); renderScript();
+  updateEditorCounts(); refreshStats(); updateProgress();
+  refreshMics();
+
+  console.log("%cVoxRead ready — Designed by teacher Hung", "color:#4f46e5;font-weight:bold");
+})();
+</script>
+</body>
+</html>
